@@ -30,9 +30,12 @@ export default async (req) => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jobId, nonce, input: v.value }),
     });
-    if (res.status !== 202 && !res.ok) return json(502, { error: 'background_failed' });
+    if (res.status !== 202 && !res.ok) {
+      const snippet = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 80);
+      return json(502, { error: 'background_failed', bg: res.status, snippet });
+    }
     return json(200, { jobId, remaining: q.remaining });
-  } catch {
-    return json(503, { error: 'store_unavailable' }); // 回数を数えられないときは、動かさない（安全側）
+  } catch (e) {
+    return json(503, { error: 'store_unavailable', why: String(e?.message ?? e).slice(0, 80) }); // 回数を数えられないときは、動かさない（安全側）
   }
 };

@@ -587,7 +587,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
           {aiStatus === 'not_configured' && t('ai.notconfigured', 'AIの設定がまだ終わっていないため、簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'passcode' && t('ai.passcode', 'AIのあいことばが違うようです。設定で確かめてください。いまは簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'error' && t('ai.error', 'AIの解析がうまくいかなかったため、簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus === 'error' && aiDetail && <div className="ai-detail" data-testid="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
+          {aiStatus !== 'loading' && aiDetail && <div className="ai-detail" data-testid="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
         </div>
       )}
 

@@ -72,10 +72,13 @@ async function call(path, init) {
   } catch {
     return { fail: 'offline' }; // ネットにつながらない
   }
-  if (res.status === 404 || res.status === 503) return { fail: res.status === 404 ? 'offline' : 'not_configured' };
+  let errBody = null;
+  if (!res.ok) { try { errBody = await res.clone().json(); } catch { /* 無視 */ } }
+  const more = errBody ? [errBody.error, errBody.bg, errBody.snippet, errBody.why].filter((x) => x !== undefined && x !== '').join(' ') : '';
+  if (res.status === 404 || res.status === 503) return { fail: res.status === 404 ? 'offline' : (errBody?.error === 'store_unavailable' ? 'error' : 'not_configured'), detail: `http_${res.status} ${more}`.trim() };
   if (res.status === 401) return { fail: 'passcode' };
   if (res.status === 429) return { fail: 'limit' };
-  if (!res.ok) return { fail: 'error', detail: `http_${res.status}` };
+  if (!res.ok) return { fail: 'error', detail: `http_${res.status} ${more}`.trim() };
   try { return { data: await res.json() }; } catch { return { fail: 'error', detail: 'bad_json' }; }
 }
 
