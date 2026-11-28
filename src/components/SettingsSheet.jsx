@@ -108,6 +108,7 @@ export default function SettingsSheet({ onClose, onChangeLang }) {
             ))}
           </div>
           <p className="hint">{t('settings.ai.hint', 'チェックした言語の文章を登録すると、AIが全文の翻訳と、単語・イディオムの意味を、まとめて作ります。結果はこのスマホに保存されます。回数の上限に達したときや、つながらないときは、簡易辞書で表示します。')}</p>
+          <p className="hint" data-testid="ai-copyright-note">{t('settings.ai.copyright', '【著作権について】登録した文章は、AI会社（Google／Anthropic）に送られます。本・歌詞などの著作物は、自分で勉強する範囲で、短い部分ずつ使ってください。他の人への共有・公開はしないでください。送りたくない文章は、上の「AIを使う」をオフにすると送られません。')}</p>
         </section>
 
         <section className="set-section">
