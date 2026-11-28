@@ -179,6 +179,7 @@ export default function SettingsSheet({ onClose, onChangeLang }) {
           )}
         </section>
 
+        <p className="hint" data-testid="build-at">{t('settings.build', 'アプリの版（公開した日時・日本時間）')}: {typeof __BUILD_AT__ === 'string' ? __BUILD_AT__ : '-'}</p>
         <div className="sheet-actions">
           <button className="btn primary" onClick={onClose}>{t('common.close', '閉じる')}</button>
         </div>

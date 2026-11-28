@@ -19,8 +19,8 @@ import { t } from '../lib/i18n.js';
 import Reading from '../components/Reading.jsx';
 import { loadAlwaysDetail, saveAlwaysDetail } from '../lib/detailPref.js';
 import { loadSettings, highlightColor, posCategory } from '../lib/settings.js';
-import { translateSentences, translateSelection } from '../lib/translate.js';
-import { ensureAnalysis } from '../lib/ai/analyze.js';
+import { translateSentences, translateSelection, normSentence } from '../lib/translate.js';
+import { ensureAnalysis, ensureGrammar, aiAvailable } from '../lib/ai/analyze.js';
 import { loadAnalysis } from '../lib/ai/store.js';
 import { makeAI } from '../lib/ai/lookup.js';
 import { addToWordbook, upsertMaterial, markStudied } from '../lib/storage.js';
@@ -69,7 +69,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
   // AIの結果（全文の翻訳・単語とイディオムの意味）。文章を登録したときに解析して、スマホに保存してある。
   // できていないときは、これまでの簡易辞書で表示する。aiStatus: 'idle' | 'loading' | 'ready' | 'off' | 'limit' | 'offline' | 'passcode' | 'error' | 'not_configured'
   const [analysis, setAnalysis] = useState(() => loadAnalysis(session.materialId, text));
-  const [aiStatus, setAiStatus] = useState(() => (loadAnalysis(session.materialId, text) ? 'ready' : 'idle'));
+  const [aiStatus, setAiStatus] = useState(() => { const a = loadAnalysis(session.materialId, text); return a ? (a.partial ? 'partial' : 'ready') : 'idle'; });
   const [aiNoteOpen, setAiNoteOpen] = useState(true);
   const [aiDetail, setAiDetail] = useState('');
   useEffect(() => {
@@ -78,11 +78,23 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
     setAiStatus('loading');
     ensureAnalysis({ materialId: session.materialId, text, lang }).then((r) => {
       if (!alive) return;
-      if (r.ok) { setAnalysis(r.analysis); setAiStatus('ready'); } else { setAiStatus(r.reason); setAiDetail(r.detail ?? ''); }
+      if (r.ok) { setAnalysis(r.analysis); setAiStatus(r.partial ? 'partial' : 'ready'); } else { setAiStatus(r.reason); setAiDetail(r.detail ?? ''); }
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.materialId]);
+  // うらで続けている解析が進むたびに、保存した結果を読みなおす（解析できた部分から、AIの意味が出る）
+  useEffect(() => {
+    if (!session.materialId) return undefined;
+    const onUpdate = (e) => {
+      if (e.detail?.materialId !== session.materialId) return;
+      const a = loadAnalysis(session.materialId, text);
+      if (a) setAnalysis(a);
+      if (e.detail?.error) { setAiStatus(e.detail.error === 'limit' ? 'limit' : 'error'); setAiDetail(e.detail.detail ?? ''); setAiNoteOpen(true); } else setAiStatus(a?.partial ? 'partial' : 'ready');
+    };
+    window.addEventListener('lingo-analysis-updated', onUpdate);
+    return () => window.removeEventListener('lingo-analysis-updated', onUpdate);
+  }, [session.materialId, text]);
   const ai = useMemo(() => (analysis ? makeAI(analysis, tokens, lang) : null), [analysis, tokens, lang]);
 
   // highlights: [{ id, start, end, text, entry|null }]（start/end はトークン番号・両端含む）
@@ -119,6 +131,20 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
   // 日本語訳（各段落の直下に表示）
   const [showTrans, setShowTrans] = useState(false);
   const [sentTrans, setSentTrans] = useState(null); // 段落ごとの文リスト [[{start,end,ja}]] | null
+  const [grammarSt, setGrammarSt] = useState('idle'); // 文法の解説: 'idle' | 'loading' | 'done' | 'fail'
+  // 解析が進んで、新しく訳ができたとき、表示中の訳も更新する
+  useEffect(() => {
+    if (!showTrans || !analysis?.sentences?.length) return undefined;
+    let alive = true;
+    translateSentences(paragraphs.map((p) => p.text), lang, analysis).then((v) => { if (alive) setSentTrans(v); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis, showTrans]);
+  const grammarOf = useMemo(() => {
+    const m = new Map();
+    for (const x of analysis?.sentences ?? []) if (x.g) m.set(normSentence(x.s), x.g);
+    return m;
+  }, [analysis]);
 
   // マイ教材
   const [displayTitle, setDisplayTitle] = useState(session.title);
@@ -207,6 +233,13 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
     clearSelection();
     if (next && !sentTrans) {
       setSentTrans(await translateSentences(paragraphs.map((p) => p.text), lang, analysis));
+    }
+    // AIの解析があるときは、文法の解説も、あわせて頼む（できた分は保存してあるので、2回目からは待たない）
+    if (next && analysis && session.materialId && aiAvailable(lang)) {
+      setGrammarSt('loading');
+      const r = await ensureGrammar({ materialId: session.materialId, text, lang });
+      if (r.analysis) setAnalysis(r.analysis);
+      setGrammarSt(r.ok ? 'done' : 'fail');
     }
   };
 
@@ -579,15 +612,16 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       </header>
 
       {meta?.note && <div className="note">{meta.note}</div>}
-      {aiNoteOpen && ['loading', 'limit', 'offline', 'passcode', 'error', 'not_configured'].includes(aiStatus) && (
-        <div className={'ai-banner ' + aiStatus} role="status" onClick={() => aiStatus !== 'loading' && setAiNoteOpen(false)} data-testid="ai-banner">
+      {aiNoteOpen && ['loading', 'partial', 'limit', 'offline', 'passcode', 'error', 'not_configured'].includes(aiStatus) && (
+        <div className={'ai-banner ' + aiStatus} role="status" onClick={() => aiStatus !== 'loading' && aiStatus !== 'partial' && setAiNoteOpen(false)} data-testid="ai-banner">
           {aiStatus === 'loading' && t('ai.loading', '🤖 AIが解析しています…できるまでは、簡易辞書で表示します。')}
+          {aiStatus === 'partial' && t('ai.partial', '🤖 続きをAIが解析しています…解析できた部分から、AIの意味が出ます。')}
           {aiStatus === 'limit' && t('ai.limit', '今日のAIの回数の上限に達しました。今の簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'offline' && t('ai.offline', 'AIにつながらないため、簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'not_configured' && t('ai.notconfigured', 'AIの設定がまだ終わっていないため、簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'passcode' && t('ai.passcode', 'AIのあいことばが違うようです。設定で確かめてください。いまは簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'error' && t('ai.error', 'AIの解析がうまくいかなかったため、簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus !== 'loading' && aiDetail && <div className="ai-detail" data-testid="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
+          {aiStatus !== 'loading' && aiStatus !== 'partial' && aiDetail && <div className="ai-detail" data-testid="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
         </div>
       )}
 
@@ -651,6 +685,12 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
                         />
                         {st.ja ?? <span className="sent-trans-note">（モック未対応）</span>}
                       </div>
+                      {(() => {
+                        const gtxt = grammarOf.get(normSentence(para.text.slice(st.start, st.end)));
+                        if (gtxt) return <div className="sent-grammar" lang="ja" data-testid="sent-grammar"><span className="sent-grammar-label">📘 {t('grammar.label', '文法の解説')}</span>{gtxt}</div>;
+                        if (grammarSt === 'loading' && st.ja) return <div className="sent-grammar-note">{t('grammar.loading', '📘 文法を解説しています…')}</div>;
+                        return null;
+                      })()}
                     </div>
                   ))}
                 </div>
