@@ -108,7 +108,33 @@ export function pickProvider(env) {
 
 const scrub = (t, key) => String(t).split(key).join('***').slice(0, 200); // 万一、返事に鍵が入っていても伏せる
 
-export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {
+// Geminiに「いま使えるモデルの一覧」を聞いて、いちばん新しい Flash（速くて安いほう）を選ぶ。
+// モデル名が古くなって使えなくなっても、アプリが止まらないようにするため。
+export function pickGeminiModel(list) {
+  const skip = /(image|tts|live|audio|native|thinking|exp|robotics|computer|embed|vision|8b)/i;
+  const cands = [];
+  for (const m of Array.isArray(list) ? list : []) {
+    const id = String(m?.name ?? '').replace(/^models\//, '');
+    const mm = /^gemini-(\d+(?:\.\d+)?)-flash(?!-lite)/.exec(id);
+    if (!mm || skip.test(id)) continue;
+    if (!(m.supportedGenerationMethods ?? []).includes('generateContent')) continue;
+    cands.push({ id, ver: Number(mm[1]), stable: !/preview/i.test(id) });
+  }
+  cands.sort((a, b) => (b.stable - a.stable) || (b.ver - a.ver) || (a.id.length - b.id.length));
+  return cands[0]?.id ?? null;
+}
+
+let discovered = null; // 一度見つけたら、この関数が動いているあいだは使い回す
+async function discoverGeminiModel(apiKey, fetchImpl) {
+  if (discovered) return discovered;
+  const res = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': apiKey } });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  discovered = pickGeminiModel(data?.models);
+  return discovered;
+}
+
+async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens }) {
   const generationConfig = { temperature: 0, maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
   if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }; // 考える時間（トークン）を使わず、速く・安く
   const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -124,6 +150,19 @@ export async function callGemini({ apiKey, model, system, user, fetchImpl = fetc
   const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
   if (!text) throw new Error('model_empty');
   return text;
+}
+
+export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {
+  const args = { apiKey, system, user, fetchImpl, maxTokens };
+  try {
+    return await geminiOnce({ ...args, model: discovered && model === 'gemini-2.5-flash' ? discovered : model });
+  } catch (e) {
+    // モデルが無い・終了したとき（404）は、いま使えるモデルを探して、1回だけやりなおす
+    if (!String(e.message).startsWith('model_http_404')) throw e;
+    const alt = await discoverGeminiModel(apiKey, fetchImpl);
+    if (!alt || alt === model) throw e;
+    return geminiOnce({ ...args, model: alt });
+  }
 }
 
 export async function callModel({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {

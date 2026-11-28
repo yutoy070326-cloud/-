@@ -59,4 +59,16 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).name==='gemini'&&C.pickProvider({ANTHROP
 ok(C.pickProvider({GEMINI_API_KEY:'a',ANTHROPIC_API_KEY:'b',AI_PROVIDER:'anthropic'}).name==='anthropic','AI_PROVIDER overrides');
 ok(C.pickProvider({AI_PROVIDER:'gemini'})===null&&C.pickProvider({})===null,'no key -> null (not configured)');
 ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvider({GEMINI_API_KEY:'a',AI_MODEL:'x'}).model==='x','default model and AI_MODEL override');
+// Gemini: 古いモデル名が404のとき、一覧から選んでやりなおす
+{
+  const calls=[];
+  const f=async(url)=>{ calls.push(String(url));
+    if(String(url).includes('/v1beta/models?')) return new Response(JSON.stringify({models:[{name:'models/gemini-2.5-flash',supportedGenerationMethods:['generateContent']},{name:'models/gemini-9-flash-lite',supportedGenerationMethods:['generateContent']},{name:'models/gemini-9-flash-preview',supportedGenerationMethods:['generateContent']},{name:'models/gemini-4-flash',supportedGenerationMethods:['generateContent']},{name:'models/gemini-4-flash-image',supportedGenerationMethods:['generateContent']}]}),{status:200});
+    if(String(url).includes('gemini-2.5-flash:')) return new Response('{"error":{"code":404,"message":"no longer available"}}',{status:404});
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"tr":[]}'}]}}]}),{status:200}); };
+  const out=await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash',system:'s',user:'u',fetchImpl:f});
+  ok(out==='{"tr":[]}' && calls.some(u=>u.includes('gemini-4-flash:generateContent')),'404 -> discover newest stable flash and retry: '+calls.map(u=>u.split('/').pop().slice(0,40)).join(' | '));
+  ok(C.pickGeminiModel([{name:'models/gemini-3-flash-preview',supportedGenerationMethods:['generateContent']}])==='gemini-3-flash-preview','falls back to preview when no stable');
+  ok(C.pickGeminiModel([])===null,'no candidates -> null');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');
