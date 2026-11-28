@@ -110,27 +110,32 @@ const scrub = (t, key) => String(t).split(key).join('***').slice(0, 200); // 万
 
 // Geminiに「いま使えるモデルの一覧」を聞いて、いちばん新しい Flash（速くて安いほう）を選ぶ。
 // モデル名が古くなって使えなくなっても、アプリが止まらないようにするため。
-export function pickGeminiModel(list) {
+export function rankGeminiModels(list) {
   const skip = /(image|tts|live|audio|native|thinking|exp|robotics|computer|embed|vision|8b)/i;
   const cands = [];
   for (const m of Array.isArray(list) ? list : []) {
     const id = String(m?.name ?? '').replace(/^models\//, '');
-    const mm = /^gemini-(\d+(?:\.\d+)?)-flash(?!-lite)/.exec(id);
+    const mm = /^gemini-(\d+(?:\.\d+)?)-flash(-lite)?(?![a-z])/.exec(id);
     if (!mm || skip.test(id)) continue;
     if (!(m.supportedGenerationMethods ?? []).includes('generateContent')) continue;
-    cands.push({ id, ver: Number(mm[1]), stable: !/preview/i.test(id) });
+    cands.push({ id, ver: Number(mm[1]), lite: !!mm[2], stable: !/preview/i.test(id) });
   }
-  cands.sort((a, b) => (b.stable - a.stable) || (b.ver - a.ver) || (a.id.length - b.id.length));
-  return cands[0]?.id ?? null;
+  // 通常のFlashを先に（新しい安定版から）、Liteは最後（混んでいるときの予備）
+  cands.sort((a, b) => (a.lite - b.lite) || (b.stable - a.stable) || (b.ver - a.ver) || (a.id.length - b.id.length));
+  return cands.map((c) => c.id);
+}
+export function pickGeminiModel(list) {
+  return rankGeminiModels(list).find((id) => !/-lite/.test(id)) ?? null;
 }
 
 let discovered = null; // 一度見つけたら、この関数が動いているあいだは使い回す
-async function discoverGeminiModel(apiKey, fetchImpl) {
+export const resetGeminiCache = () => { discovered = null; };
+async function discoverGeminiModels(apiKey, fetchImpl) {
   if (discovered) return discovered;
   const res = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': apiKey } });
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const data = await res.json().catch(() => null);
-  discovered = pickGeminiModel(data?.models);
+  discovered = rankGeminiModels(data?.models);
   return discovered;
 }
 
@@ -152,17 +157,41 @@ async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens })
   return text;
 }
 
-export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {
+const RETRYABLE = /^model_http_(500|502|503|504)/;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, sleep = wait }) {
   const args = { apiKey, system, user, fetchImpl, maxTokens };
-  try {
-    return await geminiOnce({ ...args, model: discovered && model === 'gemini-2.5-flash' ? discovered : model });
-  } catch (e) {
-    // モデルが無い・終了したとき（404）は、いま使えるモデルを探して、1回だけやりなおす
-    if (!String(e.message).startsWith('model_http_404')) throw e;
-    const alt = await discoverGeminiModel(apiKey, fetchImpl);
-    if (!alt || alt === model) throw e;
-    return geminiOnce({ ...args, model: alt });
+  const tried = new Set();
+  // 1つのモデルを、混んでいるとき（503など）は、少し待って最大3回まで試す
+  const attempt = async (m) => {
+    tried.add(m);
+    let last;
+    for (let k = 0; k < 3; k++) {
+      try { return await geminiOnce({ ...args, model: m }); } catch (e) {
+        last = e;
+        if (!RETRYABLE.test(String(e.message))) throw e;
+        if (k < 2) await sleep(1500 * (k + 1));
+      }
+    }
+    throw last;
+  };
+  let first = model;
+  let err;
+  try { return await attempt(first); } catch (e) { err = e; }
+  const m = String(err.message);
+  // 使えない（404）または混んでいる（503など）ときは、いま使えるほかのモデルを順に試す
+  if (!m.startsWith('model_http_404') && !RETRYABLE.test(m)) throw err;
+  const ranked = await discoverGeminiModels(apiKey, fetchImpl).catch(() => []);
+  for (const alt of ranked) {
+    if (tried.has(alt)) continue;
+    try { return await attempt(alt); } catch (e) {
+      err = e;
+      const em = String(e.message);
+      if (!em.startsWith('model_http_404') && !RETRYABLE.test(em)) throw e;
+    }
   }
+  throw err;
 }
 
 export async function callModel({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {

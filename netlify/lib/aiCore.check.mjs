@@ -71,4 +71,27 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   ok(C.pickGeminiModel([{name:'models/gemini-3-flash-preview',supportedGenerationMethods:['generateContent']}])==='gemini-3-flash-preview','falls back to preview when no stable');
   ok(C.pickGeminiModel([])===null,'no candidates -> null');
 }
+// Gemini: 混んでいる(503)ときは、待ってやりなおし、それでもだめなら別のモデルを試す
+{
+  const calls=[]; let n503=0;
+  const models={models:[{name:'models/gemini-4-flash',supportedGenerationMethods:['generateContent']},{name:'models/gemini-4-flash-lite',supportedGenerationMethods:['generateContent']}]};
+  const f=async(url)=>{ const u=String(url); calls.push(u.split('/').pop().slice(0,32));
+    if(u.includes('/v1beta/models?')) return new Response(JSON.stringify(models),{status:200});
+    if(u.includes('gemini-4-flash:')) return new Response('{"error":{"code":503,"message":"high demand"}}',{status:503});
+    if(u.includes('gemini-2.5-flash:')){ n503++; return n503<2? new Response('{"error":{"code":503}}',{status:503}) : new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"ok":1}'}]}}]}),{status:200}); }
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"ok":2}'}]}}]}),{status:200}); };
+  const sleeps=[]; const sleep=async(ms)=>{sleeps.push(ms)};
+  const o1=await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash',system:'s',user:'u',fetchImpl:f,sleep});
+  ok(o1==='{"ok":1}'&&sleeps.length===1,'503 once -> waits and retries same model: sleeps='+sleeps);
+  n503=-99; calls.length=0; sleeps.length=0; C.resetGeminiCache();
+  // 2.5が何度も503 → 一覧から別モデル(4-flash=503, 4-flash-lite=OK)
+  const f2=async(url)=>{ const u=String(url); calls.push(u.split('/').pop().slice(0,34));
+    if(u.includes('/v1beta/models?')) return new Response(JSON.stringify(models),{status:200});
+    if(u.includes('gemini-4-flash-lite:')) return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"ok":3}'}]}}]}),{status:200});
+    return new Response('{"error":{"code":503}}',{status:503}); };
+  const o2=await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash',system:'s',user:'u',fetchImpl:f2,sleep});
+  ok(o2==='{"ok":3}','persistent 503 -> falls back to other models, lite last: '+calls.join(' | '));
+  let msg=''; try{ await C.callGemini({apiKey:'g-key',model:'m',system:'s',user:'u',fetchImpl:async(u)=>new Response('{"error":{"code":400}}',{status:400}),sleep}) }catch(e){msg=e.message}
+  ok(msg.startsWith('model_http_400'),'400 is not retried: '+msg.slice(0,20));
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');
