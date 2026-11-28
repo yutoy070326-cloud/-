@@ -205,7 +205,7 @@ export default function App() {
           }}
         />
       )}
-      {screen === 'tip' && session && <TipScreen key={session.id} onContinue={() => setScreen('reader')} />}
+      {screen === 'tip' && session && <TipScreen key={session.id} onContinue={() => setScreen('reader')} material={session.materialId ? { materialId: session.materialId, text: session.text, lang: session.lang } : null} />}
       {screen === 'reader' && session && (
         <Reader
           key={session.id}

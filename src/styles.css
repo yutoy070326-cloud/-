@@ -1000,3 +1000,7 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 .ai-langs { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0; }
 .ai-lang { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .ai-detail { margin-top: 4px; font-size: 11px; opacity: .8; word-break: break-all; }
+.tip-loading { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; font-size: 13px; color: #8a6a00; }
+.tip-spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #f0dc9a; border-top-color: #e0a000; animation: tip-spin 1s linear infinite; }
+@keyframes tip-spin { to { transform: rotate(360deg); } }
+.tip-failed { margin-top: 8px; font-size: 12px; line-height: 1.6; color: #8a5200; }

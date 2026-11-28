@@ -7,6 +7,8 @@ import { AI_ENDPOINT, CHUNK_WORDS, POLL_MS, POLL_MAX_MS } from './config.js';
 import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday } from './store.js';
 
 const inflight = new Map(); // 同じ文章を二重に頼まない
+const failed = new Map(); // 失敗した直後は、同じ文章でやりなおさない（ヒント画面→リーダーで、二重に回数を使わないため）
+const FAIL_MEMO_MS = 20000;
 
 export function aiAvailable(lang) {
   const s = loadSettings();
@@ -120,6 +122,8 @@ export function ensureAnalysis({ materialId, text, lang }) {
   const saved = loadAnalysis(materialId, text);
   if (saved) return Promise.resolve({ ok: true, analysis: saved });
   if (limitReachedToday()) return Promise.resolve({ ok: false, reason: 'limit' });
+  const memo = failed.get(materialId);
+  if (memo && Date.now() - memo.at < FAIL_MEMO_MS) return Promise.resolve(memo.r);
   if (inflight.has(materialId)) return inflight.get(materialId);
   const p = (async () => {
     const prep = prepare(text, lang);
@@ -130,7 +134,9 @@ export function ensureAnalysis({ materialId, text, lang }) {
       const r = await runChunk(lang, c);
       if (r.fail) {
         if (r.fail === 'limit') markLimitReached();
-        return { ok: false, reason: r.fail, detail: r.detail };
+        const out = { ok: false, reason: r.fail, detail: r.detail };
+        failed.set(materialId, { at: Date.now(), r: out });
+        return out;
       }
       results.push(r.result);
     }
