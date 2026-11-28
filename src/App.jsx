@@ -4,6 +4,7 @@ import SettingsSheet from './components/SettingsSheet.jsx';
 import { getUiLang, setUiLang, t } from './lib/i18n.js';
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { runBack } from './lib/backRegistry.js';
+import { ensureAnalysis } from './lib/ai/analyze.js';
 import { recordUse, decideIfDue, uxVisible } from './lib/uxExperiment.js';
 import { checkAndNotify, registerServiceWorker, scheduleDailyTrigger } from './lib/notify.js';
 import Home from './screens/Home.jsx';
@@ -165,6 +166,8 @@ export default function App() {
   // opts.tip: 文章・物語に進む前に「ヒント・豆知識」の画面を挟む（ペーストして学習をはじめたとき・本のページを登録したとき・AI物語を作ったとき）
   const startReading = useCallback((s, opts) => {
     setSession({ ...s, id: Date.now() });
+    // 文章を登録したときは、すぐにAIの解析をはじめる（ヒントの画面を見ている間に進む）
+    if (opts?.tip && s.materialId) ensureAnalysis({ materialId: s.materialId, text: s.text, lang: s.lang });
     setScreen(opts?.tip ? 'tip' : 'reader');
   }, []);
 

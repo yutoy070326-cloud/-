@@ -20,6 +20,9 @@ import Reading from '../components/Reading.jsx';
 import { loadAlwaysDetail, saveAlwaysDetail } from '../lib/detailPref.js';
 import { loadSettings, highlightColor, posCategory } from '../lib/settings.js';
 import { translateSentences, translateSelection } from '../lib/translate.js';
+import { ensureAnalysis } from '../lib/ai/analyze.js';
+import { loadAnalysis } from '../lib/ai/store.js';
+import { makeAI } from '../lib/ai/lookup.js';
 import { addToWordbook, upsertMaterial, markStudied } from '../lib/storage.js';
 import { studyMs, IDLE_MS } from '../lib/studyRule.js';
 import TitleSheet from '../components/TitleSheet.jsx';
@@ -62,6 +65,24 @@ function tokenFromBoundary(node, offset, article, isEnd) {
 export default function Reader({ session, onBack, onWordbookChanged, onMaterialsChanged, nav, onGoto, onAddPage }) {
   const { text, lang, meta, source, level, genre } = session;
   const tokens = useMemo(() => tokenize(text, lang), [text, lang]);
+
+  // AIの結果（全文の翻訳・単語とイディオムの意味）。文章を登録したときに解析して、スマホに保存してある。
+  // できていないときは、これまでの簡易辞書で表示する。aiStatus: 'idle' | 'loading' | 'ready' | 'off' | 'limit' | 'offline' | 'passcode' | 'error' | 'not_configured'
+  const [analysis, setAnalysis] = useState(() => loadAnalysis(session.materialId, text));
+  const [aiStatus, setAiStatus] = useState(() => (loadAnalysis(session.materialId, text) ? 'ready' : 'idle'));
+  const [aiNoteOpen, setAiNoteOpen] = useState(true);
+  useEffect(() => {
+    if (analysis || !session.materialId) return undefined;
+    let alive = true;
+    setAiStatus('loading');
+    ensureAnalysis({ materialId: session.materialId, text, lang }).then((r) => {
+      if (!alive) return;
+      if (r.ok) { setAnalysis(r.analysis); setAiStatus('ready'); } else setAiStatus(r.reason);
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.materialId]);
+  const ai = useMemo(() => (analysis ? makeAI(analysis, tokens, lang) : null), [analysis, tokens, lang]);
 
   // highlights: [{ id, start, end, text, entry|null }]（start/end はトークン番号・両端含む）
   const [highlights, setHighlights] = useState([]);
@@ -184,7 +205,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
     setPopup(null); // 段落の高さが変わるので、位置を持つ小窓は閉じる
     clearSelection();
     if (next && !sentTrans) {
-      setSentTrans(await translateSentences(paragraphs.map((p) => p.text), lang));
+      setSentTrans(await translateSentences(paragraphs.map((p) => p.text), lang, analysis));
     }
   };
 
@@ -274,7 +295,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       }
 
       // ② 新規：文脈を考慮して熟語・表現の範囲を決める
-      const { start, end } = findRange(tokens, i, lang);
+      const { start, end } = ai?.findRange(i) ?? findRange(tokens, i, lang); // AIの結果があれば、イディオムの範囲もそこから
       const phrase = tokens
         .slice(start, end + 1)
         .map((t) => t.text)
@@ -309,11 +330,12 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       });
 
       const context = sentenceAround(tokens, start, end);
-      lookupWord(phrase, lang, context).then((entry) => {
+      const fromAI = ai?.entryFor(start, end);
+      (fromAI ? Promise.resolve(fromAI) : lookupWord(phrase, lang, context)).then((entry) => {
         setHighlights((hs) => hs.map((h) => (h.id === id ? { ...h, entry } : h)));
       });
     },
-    [hlByToken, highlights, tokens, lang],
+    [hlByToken, highlights, tokens, lang, ai],
   );
 
   // ---- 長押し／ドラッグ選択 → 範囲の翻訳（画面固定カードに表示）----
@@ -357,10 +379,10 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
     const id = ++idRef.current;
     setPopup({ id, kind: 'range', text: selText, result: null, card });
 
-    translateSelection(selText, lang, sentenceAround(tokens, start, end)).then((result) => {
+    translateSelection(selText, lang, sentenceAround(tokens, start, end), analysis).then((result) => {
       setPopup((p) => (p && p.id === id ? { ...p, result } : p));
     });
-  }, [tokens, lang]);
+  }, [tokens, lang, analysis]);
 
   useEffect(() => {
     let timer;
@@ -420,7 +442,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       const items = await Promise.all(
         highlights.map(async (h) => {
           const context = sentenceAround(tokens, h.start, h.end);
-          const entry = h.entry ?? (await lookupWord(h.text, lang, context));
+          const entry = h.entry ?? ai?.entryFor(h.start, h.end) ?? (await lookupWord(h.text, lang, context));
           return {
             lang, // 教材／AI生成で選んだ言語に自動で紐づく
             text: h.text,
@@ -506,6 +528,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
     const cls = [t.type === 'word' ? 'w' : '', hid !== undefined ? 'hl' : '']
       .filter(Boolean)
       .join(' ');
+    const parts = ai?.partsAt(t.i) ?? null; // 韓国語：語幹と助詞を分けて見せる
     const color = hid !== undefined ? hlColors.get(hid) : null;
     const style = color ? { '--pen': color, '--pen-edge': `color-mix(in srgb, ${color} 80%, #000)` } : undefined;
     return (
@@ -516,7 +539,12 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
         data-t={t.i}
         data-i={clickable ? t.i : undefined}
       >
-        {t.text}
+        {parts && t.type === 'word' && t.text.length > parts[0].s.length && t.text.startsWith(parts[0].s) ? (
+          <>
+            {parts[0].s}
+            <span className="kp">{t.text.slice(parts[0].s.length)}</span>
+          </>
+        ) : t.text}
       </span>
     );
   };
@@ -550,6 +578,16 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       </header>
 
       {meta?.note && <div className="note">{meta.note}</div>}
+      {aiNoteOpen && ['loading', 'limit', 'offline', 'passcode', 'error', 'not_configured'].includes(aiStatus) && (
+        <div className={'ai-banner ' + aiStatus} role="status" onClick={() => aiStatus !== 'loading' && setAiNoteOpen(false)} data-testid="ai-banner">
+          {aiStatus === 'loading' && t('ai.loading', '🤖 AIが解析しています…できるまでは、簡易辞書で表示します。')}
+          {aiStatus === 'limit' && t('ai.limit', '今日のAIの回数の上限に達しました。今の簡易辞書で表示しています。（タップで消えます）')}
+          {aiStatus === 'offline' && t('ai.offline', 'AIにつながらないため、簡易辞書で表示しています。（タップで消えます）')}
+          {aiStatus === 'not_configured' && t('ai.notconfigured', 'AIの設定がまだ終わっていないため、簡易辞書で表示しています。（タップで消えます）')}
+          {aiStatus === 'passcode' && t('ai.passcode', 'AIのあいことばが違うようです。設定で確かめてください。いまは簡易辞書で表示しています。（タップで消えます）')}
+          {aiStatus === 'error' && t('ai.error', 'AIの解析がうまくいかなかったため、簡易辞書で表示しています。（タップで消えます）')}
+        </div>
+      )}
 
       <main className={'content' + (range ? ' has-card' : '')}>
         {/* 上部に固定する操作バー：保存／日本語訳の切り替え */}
@@ -662,6 +700,13 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
                   />
                   {openTableId === popup.id && popupHl.entry.table && <ConjTable table={popupHl.entry.table} />}
                   <div className="popup-meaning">{popupHl.entry.meaning}</div>
+                  {popupHl.entry.parts && (
+                    <div className="popup-parts" data-testid="popup-parts">
+                      {popupHl.entry.parts.map((x, k) => (
+                        <div key={k} className="popup-part"><b>{x.s}</b> <span className="popup-part-pos">{x.p}</span> {x.m}</div>
+                      ))}
+                    </div>
+                  )}
                   {popupHl.entry.conj && <div className="popup-conj">{popupHl.entry.conj}</div>}
                   <WordDetail
                     detail={popupHl.entry}

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import SpeedSwitch from './SpeedSwitch.jsx';
 import { resetAllLearningData } from '../lib/reset.js';
 import { uxSummary, uxResultJson } from '../lib/uxExperiment.js';
+import { PASTE_LANGUAGES } from '../lib/storyAI.js';
+import { clearLimitMark } from '../lib/ai/store.js';
 import { t, UI_LANGS, getUiLang } from '../lib/i18n.js';
 import {
   POS_CATEGORIES, DEFAULT_COLORS, COLOR_CHOICES, loadSettings, saveSettings,
@@ -82,6 +84,30 @@ export default function SettingsSheet({ onClose, onChangeLang }) {
             <span>{t('settings.alwaysdetail', '「詳しく見る」を最初から開く')}</span>
             <input type="checkbox" checked={st.alwaysDetail} onChange={(e) => update({ alwaysDetail: e.target.checked })} data-testid="set-always-detail" />
           </label>
+        </section>
+
+        <section className="set-section" data-testid="ai-section">
+          <h4 className="set-h">{t('settings.ai', 'AIの辞書・翻訳')}</h4>
+          <label className="set-row">
+            <span>{t('settings.ai.on', 'AIを使う（文章を登録したとき、1回だけ解析します）')}</span>
+            <input type="checkbox" checked={st.aiEnabled} onChange={(e) => update({ aiEnabled: e.target.checked })} data-testid="set-ai-on" />
+          </label>
+          <label className="set-row">
+            <span>{t('settings.ai.pass', 'あいことば')}</span>
+            <input type="password" className="input" style={{ width: '46%' }} autoComplete="off" value={st.aiPasscode} placeholder={t('settings.ai.pass.ph', 'サーバーに設定したもの')}
+              onChange={(e) => { update({ aiPasscode: e.target.value }); clearLimitMark(); }} data-testid="set-ai-pass" />
+          </label>
+          <div className="set-h" style={{ marginTop: 8 }}>{t('settings.ai.langs', 'AIで解析する言語')}</div>
+          <div className="ai-langs">
+            {PASTE_LANGUAGES.map((l) => (
+              <label key={l.code} className="ai-lang">
+                <input type="checkbox" checked={(st.aiLangs ?? []).includes(l.code)}
+                  onChange={(e) => update({ aiLangs: e.target.checked ? [...new Set([...(st.aiLangs ?? []), l.code])] : (st.aiLangs ?? []).filter((x) => x !== l.code) })} data-testid={`set-ai-lang-${l.code}`} />
+                {l.label.split(' ')[0]}
+              </label>
+            ))}
+          </div>
+          <p className="hint">{t('settings.ai.hint', 'チェックした言語の文章を登録すると、AIが全文の翻訳と、単語・イディオムの意味を、まとめて作ります。結果はこのスマホに保存されます。回数の上限に達したときや、つながらないときは、簡易辞書で表示します。')}</p>
         </section>
 
         <section className="set-section">

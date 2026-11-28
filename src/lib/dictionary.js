@@ -441,3 +441,8 @@ export function getDetail(lang, text) {
   if (!hit) return { more: [], form: null, formTags: [], table: null, pron: readingInfo(lang, text, '') };
   return { more: hit.more, ...inflectInfo(lang, hit, text), pron: readingInfo(lang, text, hit.reading) };
 }
+
+// 辞書（モック）の見出しを、そのまま返す（AIの結果に、活用表などを足すために使う）。なければ null
+export function peekEntry(lang, text) {
+  return INDEX[lang]?.get(normalizeKey(text)) ?? null;
+}

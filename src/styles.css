@@ -988,3 +988,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* 翻訳カードが出ている間は、「戻る」「ホームへ」も隠す */
 body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { display: none; }
+
+/* ===== AIの解析 ===== */
+.ai-banner { margin: 6px 12px; padding: 8px 12px; border-radius: 10px; background: #e8f0ff; color: #2a4a9a; font-size: 12px; line-height: 1.5; cursor: pointer; }
+.ai-banner.limit, .ai-banner.error, .ai-banner.passcode, .ai-banner.offline, .ai-banner.not_configured { background: #fff1e0; color: #8a5200; }
+.kp { border-left: 1px dotted currentColor; margin-left: 1px; padding-left: 1px; opacity: .85; }
+.popup-parts { margin-top: 6px; padding-top: 6px; border-top: 1px solid #44403a; font-size: 13px; }
+.popup-part { padding: 2px 0; }
+.popup-part-pos { display: inline-block; padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, .15); font-size: 10px; }
+
+.ai-langs { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0; }
+.ai-lang { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }

@@ -1,0 +1,12 @@
+// AI解析の設定値。鍵はここには無い（サーバー側の環境変数にだけある）。
+export const AI_ENDPOINT = {
+  start: '/.netlify/functions/analyze-start',
+  status: '/.netlify/functions/analyze-status',
+};
+export const AI_DEFAULT_LANGS = ['en', 'es', 'ko']; // 最初に対応する言語（設定でほかの言語も選べる）
+export const CHUNK_WORDS = 220; // 1回のお願いに入れる単語数の目安（長いページは、何回かに分ける）
+export const POLL_MS = 1500; // 結果ができたか聞く間隔
+export const POLL_MAX_MS = 5 * 60 * 1000; // これ以上待ったらあきらめる
+export const STORE_KEY = 'lingo-reader:analysis:v1'; // スマホに保存するAIの結果（バックアップ対象外・リセットで消える）
+export const LIMIT_KEY = 'lingo-reader-ai-limit:v1'; // 今日は回数制限に達した、という印（端末設定）
+export const MAX_SAVED = 40; // 保存する解析の数（古いものから消す。スマホの保存容量を使い切らないため）

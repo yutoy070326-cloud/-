@@ -3,6 +3,7 @@
 import { KEYS } from './storage.js';
 import { NOTES_KEY, MEDALS_KEY } from './diary.js';
 import { SHELF_KEY } from './shelf.js';
+import { STORE_KEY, LIMIT_KEY } from './ai/config.js';
 
 export const LEARNING_KEYS = [
   ...Object.values(KEYS), // 単語・文章・フォルダー・本・ファイル
@@ -11,6 +12,8 @@ export const LEARNING_KEYS = [
   SHELF_KEY, // スタンプ・積み木・山の並び順
   'lingo-reader-study:v1', // 連続学習日数の記録
   'lingo-reader-session:v1', // 今回の学習（開始時刻・キャラクター）
+  STORE_KEY, // AIの解析結果（再び解析すれば作り直せる）
+  LIMIT_KEY, // AIの「今日は上限」の印
 ];
 
 // 返り値: 消したキーの数

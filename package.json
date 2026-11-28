@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "check:ai": "node netlify/lib/aiCore.check.mjs"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.12",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

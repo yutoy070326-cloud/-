@@ -89,7 +89,27 @@ function splitSentences(text, lang) {
   return out;
 }
 
-export async function translateSentences(paragraphTexts, lang) {
+// 用意した文の組（CORPUS）を使わずに、句読点だけで文に分ける（AIの解析と、同じ分け方にそろえるため）
+export function splitPlain(text) {
+  const out = [];
+  for (const m of text.matchAll(SENT_RE)) {
+    const raw = m[0];
+    const lead = raw.length - raw.trimStart().length;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    out.push({ start: m.index + lead, end: m.index + lead + trimmed.length, ja: null });
+  }
+  return out;
+}
+
+export const normSentence = (s) => norm(s);
+
+// analysis があれば、AIの訳を使う（保存した結果から）。なければ、これまでのモックの訳
+export async function translateSentences(paragraphTexts, lang, analysis) {
+  if (analysis?.sentences?.length) {
+    const map = new Map(analysis.sentences.map((x) => [norm(x.s), x.ja]));
+    return paragraphTexts.map((t) => splitPlain(t).map((u) => ({ ...u, ja: map.get(norm(t.slice(u.start, u.end))) ?? null })));
+  }
   await delay(250);
   return paragraphTexts.map((t) => splitSentences(t, lang));
 }
@@ -97,7 +117,21 @@ export async function translateSentences(paragraphTexts, lang) {
 // 選択範囲の訳: { kind: 'sentence' | 'phrase', text, note, sentence }
 //  - 1文以上を丸ごと含む選択 → その文の訳
 //  - 文の一部（フレーズ） → 辞書にあればその意味、なければ未対応 + 含まれる文の訳
-export async function translateSelection(selection, lang, context = '') {
+export async function translateSelection(selection, lang, context = '', analysis) {
+  // AIの結果があれば、まず、そこから（含まれる文の訳・選んだフレーズの意味）
+  if (analysis?.sentences?.length) {
+    const n0 = norm(selection);
+    const hit = analysis.sentences.filter((x) => n0.includes(norm(x.s)) && x.ja);
+    if (hit.length > 0) {
+      const len = hit.reduce((acc, x) => acc + norm(x.s).length, 0);
+      return { kind: 'sentence', text: hit.map((x) => x.ja).join(''), note: len < n0.length * 0.9 ? '選択範囲に含まれる文の訳です' : '' };
+    }
+    const ph = analysis.entries?.find((e) => norm(e.x) === n0 && e.m);
+    if (ph) {
+      const host = analysis.sentences.find((x) => norm(x.s).includes(n0));
+      return { kind: 'phrase', text: ph.m, note: ph.l && ph.l !== selection ? `原形: ${ph.l}` : '', sentence: host?.ja };
+    }
+  }
   await delay(250);
   const n = norm(selection);
   const pairs = CORPUS.filter((p) => p.lang === lang);

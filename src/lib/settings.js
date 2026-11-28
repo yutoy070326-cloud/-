@@ -33,6 +33,10 @@ export const DEFAULT_SETTINGS = {
   colors: DEFAULT_COLORS,
   alwaysDetail: false, // 「詳しく見る」を最初から開く
   genreColors: {}, // ジャンルごとの既定の表紙色（自分で変えた色を覚える）
+  aiEnabled: true, // AIの辞書・翻訳を使う（つながらない・上限のときは、簡易辞書）
+  aiLangs: ['en', 'es', 'ko'], // AIで解析する言語（設定でほかの言語も選べる）
+  aiPasscode: '', // サーバーに送るあいことば（スマホの中にだけ保存）
+  aiDeviceId: '', // この端末の目印（ランダム。回数制限の数え方に使う）
   noteToast: false, // 達成ノートに書いたとき、画面に黒いお知らせを出す
   uiLang: 'ja', // 画面の表示言語
   speechRate: 1, // 音声の速さ：0.75（ゆっくり）／1（ふつう）／1.25（はやい）
@@ -75,7 +79,7 @@ export function saveSettings(patch) {
 // 辞書の品詞（「動詞」「名詞（女性）」「副詞/形容詞」「句動詞」「表現」など）→ 色分けグループ
 export function posCategory(pos) {
   const p = String(pos || '');
-  if (/句動詞|表現|名詞句/.test(p)) return 'phrase';
+  if (/句動詞|表現|名詞句|熟語|イディオム/.test(p)) return 'phrase';
   const first = p.split('/')[0];
   if (/動詞/.test(first)) return 'verb';
   if (/名詞/.test(first)) return 'noun';

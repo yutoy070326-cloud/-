@@ -1,0 +1,44 @@
+// サーバー側の中心部分の確認（node netlify/lib/aiCore.check.mjs）。回数制限・あいことば・入出力のチェックを試す。
+import * as C from './aiCore.mjs';
+let fails=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL'),m); if(!c) fails++; };
+// validate
+const good={lang:'en',deviceId:'abcdef123456',words:[{i:0,t:'I'},{i:2,t:'took'},{i:4,t:'him'},{i:6,t:'to'}],sentences:['I took him to school.']};
+ok(C.validateInput(good).ok,'valid input accepted');
+ok(!C.validateInput({...good,lang:'xx'}).ok,'bad lang rejected');
+ok(!C.validateInput({...good,deviceId:'x'}).ok,'bad deviceId rejected');
+ok(!C.validateInput({...good,words:[]}).ok,'empty words rejected');
+ok(!C.validateInput({...good,sentences:['a'.repeat(9000)]}).ok,'too long rejected');
+ok(!C.validateInput({...good,words:[{i:1,t:'a'},{i:1,t:'b'}]}).ok,'duplicate index rejected');
+// passcode
+ok(C.checkPasscode('secret','secret'),'passcode match');
+ok(!C.checkPasscode('wrong','secret'),'passcode mismatch');
+ok(!C.checkPasscode('', 'secret') && !C.checkPasscode('x',''),'empty passcode rejected');
+// quota with fake store
+const mem=new Map(); const store={async get(k){return mem.get(k)??null},async setJSON(k,v){mem.set(k,v)}};
+const lim={perDevice:2,global:3};
+const r1=await C.checkAndCount(store,'dev1aaaa',lim), r2=await C.checkAndCount(store,'dev1aaaa',lim), r3=await C.checkAndCount(store,'dev1aaaa',lim);
+ok(r1.ok&&r2.ok&&!r3.ok&&r3.scope==='device','per-device limit (2/day) enforced: '+JSON.stringify(r3));
+const r4=await C.checkAndCount(store,'dev2bbbb',lim), r5=await C.checkAndCount(store,'dev3cccc',lim);
+ok(r4.ok&&!r5.ok&&r5.scope==='global','global limit (3/day) enforced: '+JSON.stringify(r5));
+ok((await C.checkAndCount(store,'dev1aaaa',lim,Date.now()+864e5*2)).ok,'limit resets next day');
+// prompt
+const p=C.buildPrompt({...good}); ok(p.system.includes('take 人 to')&&p.user.includes('2:took'),'prompt mentions idiom slot + numbered words');
+ok(C.buildPrompt({...good,lang:'ko'}).system.includes('particle'),'korean prompt asks for particle split');
+// normalize
+const raw={tr:['私は彼を学校へ連れて行った。'],e:[[[0],'I','代名詞','私','',0,''],[[2,4,6],'take 人 to','熟語','〜を…へ連れて行く','過去形',1,'take 人 to'],[[999],'x','名詞','x','',0,''],[[4],'him','BAD','彼','',0,'']],p:{'2':[['a','名詞','b']]}};
+const n=C.normalizeOutput(raw,{wordIdx:[0,2,4,6],sentenceCount:2});
+ok(n.tr.length===2&&n.tr[1]==='','translations padded to sentence count');
+ok(n.e.length===3&&n.e[1][0].join()==='2,4,6'&&n.e[2][2]==='その他','invalid index dropped, bad pos -> その他');
+ok(Object.keys(n.p).length===0,'single-part particle split dropped');
+// parse
+ok(C.parseJson('Here: {"a":1} thanks').a===1,'JSON extracted from chatter');
+let threw=false; try{C.parseJson('nothing')}catch{threw=true}; ok(threw,'no JSON -> error');
+// callModel with fake fetch (key only in header)
+let seen;
+const fake=async(url,opts)=>{seen={url,opts};return {ok:true,json:async()=>({content:[{type:'text',text:'{"tr":[],"e":[],"p":{}}'}]})}};
+const t=await C.callModel({apiKey:'sk-test',model:'m',system:'s',user:'u',fetchImpl:fake});
+ok(seen.url==='https://api.anthropic.com/v1/messages'&&seen.opts.headers['x-api-key']==='sk-test'&&!seen.opts.body.includes('sk-test'),'key sent only in header, not in body');
+const bad=async()=>({ok:false,status:429,text:async()=>'rate limited sk-test'});
+let msg=''; try{await C.callModel({apiKey:'sk-test',model:'m',system:'s',user:'u',fetchImpl:bad})}catch(e){msg=e.message}
+ok(msg.startsWith('model_http_429')&&!msg.includes('sk-test'),'model http error reported, key scrubbed: '+msg);
+console.log(fails?`${fails} FAILED`:'ALL PASSED');

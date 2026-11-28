@@ -348,5 +348,17 @@ export default {
  "lib.tray.pick": "Where do you want to put it?",
  "lib.tray.hint2": "Tap a block to choose it, then place it on the book stack or file stack. Between stacks, it works as a bookend or divider.",
  "kb.missing": "The keyboard for the selected language has not been downloaded on your device.",
- "tip.go": "Continue to the text ›"
+ "tip.go": "Continue to the text ›",
+ "ai.loading": "🤖 The AI is analyzing this text… until it is ready, the simple dictionary is used.",
+ "ai.limit": "Today's AI usage limit has been reached. Showing the simple dictionary instead. (Tap to dismiss)",
+ "ai.offline": "Could not reach the AI, so the simple dictionary is shown. (Tap to dismiss)",
+ "ai.notconfigured": "The AI is not set up yet, so the simple dictionary is shown. (Tap to dismiss)",
+ "ai.passcode": "The AI passcode seems wrong. Please check it in Settings. Showing the simple dictionary. (Tap to dismiss)",
+ "ai.error": "The AI analysis did not work, so the simple dictionary is shown. (Tap to dismiss)",
+ "settings.ai": "AI dictionary & translation",
+ "settings.ai.on": "Use AI (analyzes a text once when you register it)",
+ "settings.ai.pass": "Passcode",
+ "settings.ai.pass.ph": "the one set on the server",
+ "settings.ai.langs": "Languages to analyze with AI",
+ "settings.ai.hint": "When you register a text in a checked language, the AI makes a full translation and the meanings of words and idioms at once. The result is saved on this phone. When the usage limit is reached or the AI cannot be reached, the simple dictionary is shown."
 };
