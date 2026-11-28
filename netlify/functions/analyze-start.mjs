@@ -1,15 +1,15 @@
 // 解析をはじめる窓口（すぐ返事をする）。あいことば・回数制限をチェックして、順番待ち札（jobId）を渡す。
 // 実際のAI呼び出しは、時間がかかるので analyze-background.mjs（バックグラウンド関数）に任せる。
 import { getStore } from '@netlify/blobs';
-import { validateInput, checkPasscode, checkAndCount, newId } from '../lib/aiCore.mjs';
+import { validateInput, checkPasscode, checkAndCount, newId, pickProvider } from '../lib/aiCore.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 export default async (req) => {
   if (req.method !== 'POST') return json(405, { error: 'method' });
   const env = process.env;
-  // 鍵とあいことばが設定されていなければ、動かさない（安全側）
-  if (!env.ANTHROPIC_API_KEY || !env.APP_PASSCODE) return json(503, { error: 'not_configured' });
+  // AIの鍵（GEMINI_API_KEY か ANTHROPIC_API_KEY）とあいことばが設定されていなければ、動かさない（安全側）
+  if (!pickProvider(env) || !env.APP_PASSCODE) return json(503, { error: 'not_configured' });
   if (!checkPasscode(req.headers.get('x-app-passcode'), env.APP_PASSCODE)) return json(401, { error: 'passcode' });
   let body;
   try { body = await req.json(); } catch { return json(400, { error: 'bad_request' }); }

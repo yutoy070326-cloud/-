@@ -38,7 +38,25 @@ let seen;
 const fake=async(url,opts)=>{seen={url,opts};return {ok:true,json:async()=>({content:[{type:'text',text:'{"tr":[],"e":[],"p":{}}'}]})}};
 const t=await C.callModel({apiKey:'sk-test',model:'m',system:'s',user:'u',fetchImpl:fake});
 ok(seen.url==='https://api.anthropic.com/v1/messages'&&seen.opts.headers['x-api-key']==='sk-test'&&!seen.opts.body.includes('sk-test'),'key sent only in header, not in body');
-const bad=async()=>({ok:false,status:429,text:async()=>'rate limited sk-test'});
+const bad=async()=>({ok:false,status:500,text:async()=>'server error sk-test'});
 let msg=''; try{await C.callModel({apiKey:'sk-test',model:'m',system:'s',user:'u',fetchImpl:bad})}catch(e){msg=e.message}
-ok(msg.startsWith('model_http_429')&&!msg.includes('sk-test'),'model http error reported, key scrubbed: '+msg);
+ok(msg.startsWith('model_http_500')&&!msg.includes('sk-test'),'model http error reported, key scrubbed: '+msg);
+// ---- Gemini ----
+let g;
+const gfake=async(url,opts)=>{g={url,opts};return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'{"tr":[],"e":[],"p":{}}'}]}}]})}};
+await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash',system:'s',user:'u',fetchImpl:gfake});
+const gbody=JSON.parse(g.opts.body);
+ok(g.url.includes('/models/gemini-2.5-flash:generateContent')&&!g.url.includes('g-key')&&g.opts.headers['x-goog-api-key']==='g-key'&&!g.opts.body.includes('g-key'),'Gemini key only in header (not URL, not body)');
+ok(gbody.generationConfig.responseMimeType==='application/json'&&gbody.generationConfig.thinkingConfig.thinkingBudget===0&&gbody.systemInstruction.parts[0].text==='s','Gemini request: JSON mode, thinking off, system prompt separate');
+const g429=async()=>({ok:false,status:429,text:async()=>'quota g-key'});
+let gm=''; try{await C.callGemini({apiKey:'g-key',model:'m',system:'s',user:'u',fetchImpl:g429})}catch(e){gm=e.message}
+ok(gm==='provider_limit','Gemini 429 -> provider_limit (shown to user as "limit")');
+const g500=async()=>({ok:false,status:500,text:async()=>'boom g-key'});
+gm=''; try{await C.callGemini({apiKey:'g-key',model:'m',system:'s',user:'u',fetchImpl:g500})}catch(e){gm=e.message}
+ok(gm.startsWith('model_http_500')&&!gm.includes('g-key'),'Gemini error scrubbed: '+gm);
+// provider choice
+ok(C.pickProvider({GEMINI_API_KEY:'a'}).name==='gemini'&&C.pickProvider({ANTHROPIC_API_KEY:'b'}).name==='anthropic','provider chosen by which key exists');
+ok(C.pickProvider({GEMINI_API_KEY:'a',ANTHROPIC_API_KEY:'b',AI_PROVIDER:'anthropic'}).name==='anthropic','AI_PROVIDER overrides');
+ok(C.pickProvider({AI_PROVIDER:'gemini'})===null&&C.pickProvider({})===null,'no key -> null (not configured)');
+ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvider({GEMINI_API_KEY:'a',AI_MODEL:'x'}).model==='x','default model and AI_MODEL override');
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

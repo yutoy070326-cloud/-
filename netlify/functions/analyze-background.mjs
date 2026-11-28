@@ -1,6 +1,6 @@
 // AIを呼ぶ本体（バックグラウンド関数：最大15分かけられる）。結果は Blobs に置いて、画面は analyze-status で受け取る。
 import { getStore } from '@netlify/blobs';
-import { buildPrompt, callModel, parseJson, normalizeOutput } from '../lib/aiCore.mjs';
+import { buildPrompt, callAI, pickProvider, parseJson, normalizeOutput } from '../lib/aiCore.mjs';
 
 export default async (req) => {
   let body;
@@ -13,12 +13,9 @@ export default async (req) => {
   if (!job || job.status !== 'pending' || job.nonce !== nonce) return;
   try {
     const { system, user } = buildPrompt(input);
-    const text = await callModel({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-      model: process.env.AI_MODEL || 'claude-haiku-5-5',
-      system,
-      user,
-    });
+    const provider = pickProvider(process.env);
+    if (!provider) throw new Error('not_configured');
+    const text = await callAI(provider, { system, user });
     const result = normalizeOutput(parseJson(text), { wordIdx: input.words.map((w) => w.i), sentenceCount: input.sentences.length });
     await jobs.setJSON(jobId, { status: 'done', created: job.created, result });
   } catch (e) {

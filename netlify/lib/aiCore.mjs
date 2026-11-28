@@ -95,7 +95,37 @@ export function buildPrompt({ lang, words, sentences }) {
   return { system, user };
 }
 
-// ---- Claude API を呼ぶ（鍵はここだけで使う）----
+// ---- AIを呼ぶ（鍵はここだけで使う）。Gemini（無料枠あり）と Claude を切り替えられる ----
+// どちらを使うかは、環境変数 AI_PROVIDER（gemini / anthropic）。未設定なら、鍵が入っているほうを使う
+export function pickProvider(env) {
+  const want = (env.AI_PROVIDER || '').toLowerCase();
+  if (want === 'gemini' && env.GEMINI_API_KEY) return { name: 'gemini', apiKey: env.GEMINI_API_KEY, model: env.AI_MODEL || 'gemini-2.5-flash' };
+  if (want === 'anthropic' && env.ANTHROPIC_API_KEY) return { name: 'anthropic', apiKey: env.ANTHROPIC_API_KEY, model: env.AI_MODEL || 'claude-haiku-5-5' };
+  if (!want && env.GEMINI_API_KEY) return { name: 'gemini', apiKey: env.GEMINI_API_KEY, model: env.AI_MODEL || 'gemini-2.5-flash' };
+  if (!want && env.ANTHROPIC_API_KEY) return { name: 'anthropic', apiKey: env.ANTHROPIC_API_KEY, model: env.AI_MODEL || 'claude-haiku-5-5' };
+  return null;
+}
+
+const scrub = (t, key) => String(t).split(key).join('***').slice(0, 200); // 万一、返事に鍵が入っていても伏せる
+
+export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {
+  const generationConfig = { temperature: 0, maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
+  if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }; // 考える時間（トークン）を使わず、速く・安く
+  const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey }, // 鍵はヘッダーだけ（アドレスには入れない）
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(res.status === 429 ? 'provider_limit' : `model_http_${res.status}:${scrub(t, apiKey)}`);
+  }
+  const data = await res.json();
+  const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+  if (!text) throw new Error('model_empty');
+  return text;
+}
+
 export async function callModel({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -104,12 +134,18 @@ export async function callModel({ apiKey, model, system, user, fetchImpl = fetch
   });
   if (!res.ok) {
     const t = await res.text().catch(() => '');
-    throw new Error(`model_http_${res.status}:${t.split(apiKey).join('***').slice(0, 200)}`); // 万一、返事に鍵が入っていても伏せる
+    throw new Error(res.status === 429 ? 'provider_limit' : `model_http_${res.status}:${scrub(t, apiKey)}`);
   }
   const data = await res.json();
   const text = (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   if (!text) throw new Error('model_empty');
   return text;
+}
+
+export function callAI(provider, args) {
+  return provider.name === 'gemini'
+    ? callGemini({ apiKey: provider.apiKey, model: provider.model, ...args })
+    : callModel({ apiKey: provider.apiKey, model: provider.model, ...args });
 }
 
 // ---- 返ってきた JSON を取り出して、きれいに整える ----

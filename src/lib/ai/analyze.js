@@ -89,7 +89,7 @@ async function runChunk(lang, c) {
     const st = await call(`${AI_ENDPOINT.status}?job=${jobId}`);
     if (st.fail) return st;
     if (st.data.status === 'done') return { result: st.data.result };
-    if (st.data.status === 'error') return { fail: 'error' };
+    if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'limit' : st.data.error === 'not_configured' ? 'not_configured' : 'error' }; // AI会社側の無料枠の上限も「上限」として扱う
   }
   return { fail: 'error' };
 }
