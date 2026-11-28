@@ -129,17 +129,16 @@ export function ensureAnalysis({ materialId, text, lang }) {
     const prep = prepare(text, lang);
     if (prep.words.length === 0) return { ok: false, reason: 'off' };
     const chunks = chunk(prep);
-    const results = [];
-    for (const c of chunks) {
-      const r = await runChunk(lang, c);
-      if (r.fail) {
-        if (r.fail === 'limit') markLimitReached();
-        const out = { ok: false, reason: r.fail, detail: r.detail };
-        failed.set(materialId, { at: Date.now(), r: out });
-        return out;
-      }
-      results.push(r.result);
+    // 長い文章は、いくつかに分けた部分を、同時にAIへ頼む（待ち時間を短くする）
+    const outs = await Promise.all(chunks.map((c) => runChunk(lang, c)));
+    const bad = outs.find((r) => r.fail);
+    if (bad) {
+      if (bad.fail === 'limit') markLimitReached();
+      const out = { ok: false, reason: bad.fail, detail: bad.detail };
+      failed.set(materialId, { at: Date.now(), r: out });
+      return out;
     }
+    const results = outs.map((r) => r.result);
     const analysis = build({ lang, text, tokens: prep.tokens, sentences: prep.sentences, chunks, results });
     saveAnalysis(materialId, analysis);
     return { ok: true, analysis: loadAnalysis(materialId, text) ?? analysis };

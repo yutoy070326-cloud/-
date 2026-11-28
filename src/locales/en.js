@@ -362,6 +362,7 @@ export default {
  "settings.ai.langs": "Languages to analyze with AI",
  "settings.ai.hint": "When you register a text in a checked language, the AI makes a full translation and the meanings of words and idioms at once. The result is saved on this phone. When the usage limit is reached or the AI cannot be reached, the simple dictionary is shown.",
  "ai.detail": "Reason",
+ "tip.sec": "s",
  "tip.loading": "The AI is analyzing the text… (this may take a moment)",
  "tip.skip": "Continue without waiting (simple dictionary)",
  "tip.failed": "The AI analysis was not available, so the simple dictionary will be used.",

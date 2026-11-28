@@ -94,4 +94,15 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   let msg=''; try{ await C.callGemini({apiKey:'g-key',model:'m',system:'s',user:'u',fetchImpl:async(u)=>new Response('{"error":{"code":400}}',{status:400}),sleep}) }catch(e){msg=e.message}
   ok(msg.startsWith('model_http_400'),'400 is not retried: '+msg.slice(0,20));
 }
+// Gemini: 世代ごとの「考える時間」の設定。合わなければ(400)なしでやりなおす
+{
+  const bodies=[];
+  const f=async(url,init)=>{ const b=JSON.parse(init.body); bodies.push(b.generationConfig.thinkingConfig??null);
+    if(b.generationConfig.thinkingConfig && String(url).includes('gemini-4-flash')) return new Response('{"error":{"code":400,"message":"bad thinking"}}',{status:400});
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{}'}]}}]}),{status:200}); };
+  await C.callGemini({apiKey:'g-key',model:'gemini-4-flash',system:'s',user:'u',fetchImpl:f});
+  ok(JSON.stringify(bodies)==='[{"thinkingLevel":"low"},null]','gen>=3: thinkingLevel low, then retried without on 400: '+JSON.stringify(bodies));
+  bodies.length=0; await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash-x',system:'s',user:'u',fetchImpl:async(u,i)=>{bodies.push(JSON.parse(i.body).generationConfig.thinkingConfig);return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{}'}]}}]}),{status:200})}});
+  ok(bodies[0].thinkingBudget===0,'2.5-flash: thinkingBudget 0');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

@@ -12,6 +12,7 @@ export default function TipScreen({ onContinue, material }) {
   const [state, setState] = useState(material?.materialId ? 'loading' : 'ready');
   const [detail, setDetail] = useState('');
   const [waited, setWaited] = useState(false); // 長く待っているとき、待たずに進めるように
+  const [sec, setSec] = useState(0); // 待っている秒数
   useEffect(() => {
     if (!material?.materialId) return undefined;
     let alive = true;
@@ -21,7 +22,9 @@ export default function TipScreen({ onContinue, material }) {
       else { setState('failed'); setDetail(r.detail ?? ''); }
     });
     const timer = setTimeout(() => alive && setWaited(true), 30000);
-    return () => { alive = false; clearTimeout(timer); };
+    const t0 = Date.now();
+    const tick = setInterval(() => alive && setSec(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => { alive = false; clearTimeout(timer); clearInterval(tick); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [material?.materialId]);
   return (
@@ -34,7 +37,7 @@ export default function TipScreen({ onContinue, material }) {
         {state === 'loading' && (
           <div className="tip-loading" role="status" data-testid="tip-loading">
             <span className="tip-spinner" aria-hidden="true" />
-            {t('tip.loading', 'AIが文章を解析しています…（少し時間がかかります）')}
+            {t('tip.loading', 'AIが文章を解析しています…（少し時間がかかります）')} {sec > 0 && <span data-testid="tip-sec">{sec}{t('tip.sec', '秒')}</span>}
           </div>
         )}
         {state === 'loading' && waited && (

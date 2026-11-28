@@ -139,9 +139,18 @@ async function discoverGeminiModels(apiKey, fetchImpl) {
   return discovered;
 }
 
-async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens }) {
+// 「考える時間」を短くする設定（速く・安くなる）。モデルの世代で書き方が違うので、合わなければ付けずにやりなおす
+function thinkingFor(model) {
+  if (/2\.5-flash/.test(model)) return { thinkingBudget: 0 };
+  const v = /^gemini-(\d+(?:\.\d+)?)-/.exec(model);
+  if (v && Number(v[1]) >= 3) return { thinkingLevel: 'low' };
+  return null;
+}
+
+async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking = true }) {
   const generationConfig = { temperature: 0, maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
-  if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }; // 考える時間（トークン）を使わず、速く・安く
+  const th = withThinking ? thinkingFor(model) : null;
+  if (th) generationConfig.thinkingConfig = th;
   const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey }, // 鍵はヘッダーだけ（アドレスには入れない）
@@ -149,6 +158,8 @@ async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens })
   });
   if (!res.ok) {
     const t = await res.text().catch(() => '');
+    // 考える時間の設定が、そのモデルに合わなかったとき（400）は、設定なしで、もう一度
+    if (res.status === 400 && th) return geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking: false });
     throw new Error(res.status === 429 ? 'provider_limit' : `model_http_${res.status}:${scrub(t, apiKey)}`);
   }
   const data = await res.json();
