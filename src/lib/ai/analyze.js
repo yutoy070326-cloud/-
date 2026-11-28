@@ -75,8 +75,8 @@ async function call(path, init) {
   if (res.status === 404 || res.status === 503) return { fail: res.status === 404 ? 'offline' : 'not_configured' };
   if (res.status === 401) return { fail: 'passcode' };
   if (res.status === 429) return { fail: 'limit' };
-  if (!res.ok) return { fail: 'error' };
-  try { return { data: await res.json() }; } catch { return { fail: 'error' }; }
+  if (!res.ok) return { fail: 'error', detail: `http_${res.status}` };
+  try { return { data: await res.json() }; } catch { return { fail: 'error', detail: 'bad_json' }; }
 }
 
 async function runChunk(lang, c) {
@@ -89,9 +89,9 @@ async function runChunk(lang, c) {
     const st = await call(`${AI_ENDPOINT.status}?job=${jobId}`);
     if (st.fail) return st;
     if (st.data.status === 'done') return { result: st.data.result };
-    if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'limit' : st.data.error === 'not_configured' ? 'not_configured' : 'error' }; // AI会社側の無料枠の上限も「上限」として扱う
+    if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'limit' : st.data.error === 'not_configured' ? 'not_configured' : 'error', detail: String(st.data.error ?? '').slice(0, 120) }; // AI会社側の無料枠の上限も「上限」として扱う
   }
-  return { fail: 'error' };
+  return { fail: 'error', detail: 'poll_timeout' };
 }
 
 // AIの返事（番号のリスト）を、保存する形に直す
@@ -127,7 +127,7 @@ export function ensureAnalysis({ materialId, text, lang }) {
       const r = await runChunk(lang, c);
       if (r.fail) {
         if (r.fail === 'limit') markLimitReached();
-        return { ok: false, reason: r.fail };
+        return { ok: false, reason: r.fail, detail: r.detail };
       }
       results.push(r.result);
     }

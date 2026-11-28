@@ -361,5 +361,6 @@ export default {
  "settings.ai.pass.ph": "the one set on the server",
  "settings.ai.langs": "Languages to analyze with AI",
  "settings.ai.hint": "When you register a text in a checked language, the AI makes a full translation and the meanings of words and idioms at once. The result is saved on this phone. When the usage limit is reached or the AI cannot be reached, the simple dictionary is shown.",
+ "ai.detail": "Reason",
  "settings.ai.copyright": "About copyright: the text you register is sent to the AI company (Google / Anthropic). Use books, lyrics and other copyrighted works only for your own study, a short part at a time, and do not share or publish them. Turn off \"Use AI\" above if you do not want a text sent."
 };

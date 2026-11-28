@@ -71,13 +71,14 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
   const [analysis, setAnalysis] = useState(() => loadAnalysis(session.materialId, text));
   const [aiStatus, setAiStatus] = useState(() => (loadAnalysis(session.materialId, text) ? 'ready' : 'idle'));
   const [aiNoteOpen, setAiNoteOpen] = useState(true);
+  const [aiDetail, setAiDetail] = useState('');
   useEffect(() => {
     if (analysis || !session.materialId) return undefined;
     let alive = true;
     setAiStatus('loading');
     ensureAnalysis({ materialId: session.materialId, text, lang }).then((r) => {
       if (!alive) return;
-      if (r.ok) { setAnalysis(r.analysis); setAiStatus('ready'); } else setAiStatus(r.reason);
+      if (r.ok) { setAnalysis(r.analysis); setAiStatus('ready'); } else { setAiStatus(r.reason); setAiDetail(r.detail ?? ''); }
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -586,6 +587,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
           {aiStatus === 'not_configured' && t('ai.notconfigured', 'AIの設定がまだ終わっていないため、簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'passcode' && t('ai.passcode', 'AIのあいことばが違うようです。設定で確かめてください。いまは簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'error' && t('ai.error', 'AIの解析がうまくいかなかったため、簡易辞書で表示しています。（タップで消えます）')}
+          {aiStatus === 'error' && aiDetail && <div className="ai-detail" data-testid="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
         </div>
       )}
 

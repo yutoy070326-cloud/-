@@ -999,3 +999,4 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 
 .ai-langs { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0; }
 .ai-lang { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.ai-detail { margin-top: 4px; font-size: 11px; opacity: .8; word-break: break-all; }
