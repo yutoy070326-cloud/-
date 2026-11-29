@@ -152,6 +152,47 @@ async function discoverGeminiModels(apiKey, fetchImpl) {
   return discovered;
 }
 
+// AIの答えが作られている途中の文字から、「どこまで進んだか（0〜1）」を見積もる。
+// 答えは「訳（tr）→ 単語ごとの意味（e）…」の順で出るので、eの中で、どの単語番号まで来たかを数える。
+export function estimateProgress(partial, { wordIdx, sentenceCount }) {
+  const text = String(partial ?? '');
+  if (!text) return 0;
+  const ePos = text.indexOf('"e"');
+  if (ePos < 0) return Math.min(0.1, (text.length / (60 * Math.max(1, sentenceCount))) * 0.1); // 訳を書いているあいだ（〜10%）
+  const sorted = [...wordIdx].sort((x, y) => x - y);
+  if (sorted.length === 0) return 0.5;
+  let last = -1;
+  for (const m of text.slice(ePos).matchAll(/\[\[(\d+)/g)) last = Math.max(last, Number(m[1]));
+  if (last < 0) return 0.1;
+  const rank = sorted.filter((i) => i <= last).length;
+  return Math.min(0.97, 0.1 + 0.87 * (rank / sorted.length));
+}
+
+// Server-Sent Events（data: {...} の行の連なり）を読んで、増えていく文字を onText に渡す
+async function readGeminiStream(res, onText) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      try {
+        const j = JSON.parse(line.slice(5).trim());
+        const add = (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+        if (add) { text += add; onText(text); }
+      } catch { /* 途中の行は無視 */ }
+    }
+  }
+  return text;
+}
+
 // 「考える時間」を短くする設定（速く・安くなる）。モデルの世代で書き方が違うので、合わなければ付けずにやりなおす
 function thinkingFor(model) {
   if (/2\.5-flash/.test(model)) return { thinkingBudget: 0 };
@@ -160,11 +201,12 @@ function thinkingFor(model) {
   return null;
 }
 
-async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking = true }) {
+async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking = true, onText }) {
   const generationConfig = { temperature: 0, maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
   const th = withThinking ? thinkingFor(model) : null;
   if (th) generationConfig.thinkingConfig = th;
-  const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const method = onText ? 'streamGenerateContent?alt=sse' : 'generateContent';
+  const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey }, // 鍵はヘッダーだけ（アドレスには入れない）
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }),
@@ -172,8 +214,13 @@ async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, w
   if (!res.ok) {
     const t = await res.text().catch(() => '');
     // 考える時間の設定が、そのモデルに合わなかったとき（400）は、設定なしで、もう一度
-    if (res.status === 400 && th) return geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking: false });
+    if (res.status === 400 && th) return geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking: false, onText });
     throw new Error(res.status === 429 ? 'provider_limit' : `model_http_${res.status}:${scrub(t, apiKey)}`);
+  }
+  if (onText) {
+    const text = await readGeminiStream(res, onText);
+    if (!text) throw new Error('model_empty');
+    return text;
   }
   const data = await res.json();
   const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
@@ -184,8 +231,8 @@ async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, w
 const RETRYABLE = /^model_http_(500|502|503|504)/;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, sleep = wait }) {
-  const args = { apiKey, system, user, fetchImpl, maxTokens };
+export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, sleep = wait, onText }) {
+  const args = { apiKey, system, user, fetchImpl, maxTokens, onText };
   const tried = new Set();
   // 1つのモデルを、混んでいるとき（503など）は、少し待って最大3回まで試す
   const attempt = async (m) => {

@@ -15,7 +15,7 @@ export default async (req) => {
     if (!job) return json(404, { error: 'not_found' });
     if (job.status === 'pending') {
       if (Date.now() - job.created > 10 * 60 * 1000) { await jobs.delete(jobId); return json(200, { status: 'error', error: 'timeout' }); }
-      return json(200, { status: 'pending' });
+      return json(200, { status: 'pending', progress: typeof job.progress === 'number' ? job.progress : null });
     }
     await jobs.delete(jobId); // 受け取ったら片づける
     return json(200, job.status === 'done' ? { status: 'done', result: job.result } : { status: 'error', error: job.error ?? 'failed' });

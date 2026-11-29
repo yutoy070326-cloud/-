@@ -1007,3 +1007,10 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 .sent-grammar { margin: 4px 0 8px; padding: 8px 10px; border-radius: 10px; background: #eef7ee; color: #2b4a2b; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
 .sent-grammar-label { display: block; font-size: 11px; font-weight: 800; color: #3d7a3d; margin-bottom: 2px; }
 .sent-grammar-note { margin: 2px 0 6px; font-size: 12px; color: #3d7a3d; }
+.tip-progress { width: 100%; margin-top: 10px; }
+.tip-progress-label { margin-bottom: 6px; font-size: 13px; color: #8a6a00; }
+.tip-progress-track { height: 16px; border-radius: 999px; background: #f4e6b8; overflow: hidden; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .15); }
+.tip-progress-bar { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffc533, #ff9a3c); transition: width .6s ease-out; position: relative; overflow: hidden; }
+.tip-progress-bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .55) 50%, transparent 70%); animation: tip-shine 1.4s linear infinite; }
+@keyframes tip-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.tip-progress-meta { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: #8a6a00; font-variant-numeric: tabular-nums; }

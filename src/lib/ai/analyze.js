@@ -3,13 +3,29 @@
 import { tokenize } from '../tokenize.js';
 import { splitPlain } from '../translate.js';
 import { loadSettings, saveSettings } from '../settings.js';
-import { AI_ENDPOINT, CHUNK_WORDS, FIRST_CHUNK_WORDS, POLL_MS, POLL_MAX_MS } from './config.js';
+import { AI_ENDPOINT, CHUNK_WORDS, POLL_MS, POLL_MAX_MS } from './config.js';
 import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday } from './store.js';
 
 const inflight = new Map(); // 同じ文章を二重に頼まない
 const failed = new Map(); // 失敗した直後は、同じ文章でやりなおさない（ヒント画面→リーダーで、二重に回数を使わないため）
 const FAIL_MEMO_MS = 20000;
-const background = new Set(); // 先に表示を始めたあと、残りをこっそり解析している最中の文章
+// ---- 進みぐあい（ヒント画面の「○%」バー用）----
+// 文章ごとに { value: 0〜1, estimated: 目安か（サーバーから進みが届かないとき） } を持つ
+const progress = new Map();
+const progressListeners = new Map();
+const setProgress = (materialId, p) => {
+  if (p) progress.set(materialId, p); else progress.delete(materialId);
+  for (const fn of progressListeners.get(materialId) ?? []) fn(p ?? null);
+};
+export function subscribeProgress(materialId, fn) {
+  const set = progressListeners.get(materialId) ?? new Set();
+  set.add(fn);
+  progressListeners.set(materialId, set);
+  fn(progress.get(materialId) ?? null);
+  return () => { set.delete(fn); };
+}
+// サーバーから進みが届かないときの、時間からの目安（だんだん100%に近づく）
+const estimateByTime = (sec, words) => 0.92 * (1 - Math.exp(-sec / (8 + words * 0.12)));
 
 export function aiAvailable(lang) {
   const s = loadSettings();
@@ -47,8 +63,8 @@ export function prepare(text, lang) {
   return { tokens, sentences, words };
 }
 
-// 長い文章は、文の切れ目で、いくつかに分ける。最初のかたまりだけ小さくして、早く読みはじめられるようにする
-export function chunk({ sentences, words }, firstWords = FIRST_CHUNK_WORDS) {
+// 長い文章は、文の切れ目で、いくつかに分ける（1回に頼む量を抑える）。分けた部分は、すべて同時に頼む
+export function chunk({ sentences, words }) {
   const chunks = [];
   let cur = { sentences: [], words: [], idx: [] };
   const flush = () => { if (cur.sentences.length) chunks.push(cur); cur = { sentences: [], words: [], idx: [] }; };
@@ -59,7 +75,7 @@ export function chunk({ sentences, words }, firstWords = FIRST_CHUNK_WORDS) {
     cur.sentences.push(sn.s);
     cur.idx.push(k);
     cur.words.push(...ws);
-    if (cur.words.length >= (chunks.length === 0 ? firstWords : CHUNK_WORDS)) flush();
+    if (cur.words.length >= CHUNK_WORDS) flush();
   });
   flush();
   const stray = words.filter((w) => !used.has(w.i)); // どの文にも入らなかった単語（まれ）
@@ -85,7 +101,7 @@ async function call(path, init) {
   try { return { data: await res.json() }; } catch { return { fail: 'error', detail: 'bad_json' }; }
 }
 
-async function runChunk(lang, c, mode = 'analyze') {
+async function runChunk(lang, c, mode = 'analyze', onProgress) {
   const started = await call(AI_ENDPOINT.start, { method: 'POST', body: JSON.stringify({ lang, mode, deviceId: deviceId(), words: mode === 'grammar' ? [] : c.words.map((w) => ({ i: w.i, t: w.t })), sentences: c.sentences }) });
   if (started.fail) return started;
   const jobId = started.data.jobId;
@@ -95,6 +111,7 @@ async function runChunk(lang, c, mode = 'analyze') {
     const st = await call(`${AI_ENDPOINT.status}?job=${jobId}`);
     if (st.fail) return st;
     if (st.data.status === 'done') return { result: st.data.result };
+    if (st.data.status === 'pending' && typeof st.data.progress === 'number') onProgress?.(st.data.progress);
     if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'limit' : st.data.error === 'not_configured' ? 'not_configured' : 'error', detail: String(st.data.error ?? '').slice(0, 120) }; // AI会社側の無料枠の上限も「上限」として扱う
   }
   return { fail: 'error', detail: 'poll_timeout' };
@@ -111,25 +128,21 @@ function addChunk(acc, { tokens, sentences }, c, r) {
   for (const [i, parts] of Object.entries(r.p ?? {})) acc.parts[i] = parts.map(([s, p, m]) => ({ s, p, m }));
 }
 
-const notify = (materialId, extra = {}) => {
-  try { window.dispatchEvent(new CustomEvent('lingo-analysis-updated', { detail: { materialId, ...extra } })); } catch { /* 無視 */ }
-};
-
 // 開いたとき、AIの解析がまだ必要か（必要なら、ヒント画面で待つ）
 export function needsAnalysis({ materialId, text, lang }) {
   if (!materialId || !aiAvailable(lang) || limitReachedToday()) return false;
   const saved = loadAnalysis(materialId, text);
-  return !saved || (saved.partial && !background.has(materialId));
+  return !saved || !!saved.partial; // 以前の版で途中までだったものは、はじめから解析しなおす
 }
 
 // 解析を用意する。すでに保存してあればそれを返す。
-// 長い文章は、最初の小さなかたまりができた時点で返す（残りは、うらで続けて、できるたびに保存して知らせる）。
-// 返り値: { ok:true, analysis, partial } | { ok:false, reason, detail }
+// 長い文章は、いくつかに分けて、同時にAIへ頼み、全部できてから返す。そのあいだ、進みぐあいを subscribeProgress で見られる。
+// 返り値: { ok:true, analysis } | { ok:false, reason, detail }
 //  reason: off（使わない設定／対象外の言語）/ limit（回数制限）/ offline / not_configured / passcode / error
 export function ensureAnalysis({ materialId, text, lang }) {
   if (!materialId || !aiAvailable(lang)) return Promise.resolve({ ok: false, reason: 'off' });
   const saved = loadAnalysis(materialId, text);
-  if (saved && (!saved.partial || background.has(materialId))) return Promise.resolve({ ok: true, analysis: saved, partial: !!saved.partial });
+  if (saved && !saved.partial) return Promise.resolve({ ok: true, analysis: saved });
   if (limitReachedToday()) return Promise.resolve({ ok: false, reason: 'limit' });
   const memo = failed.get(materialId);
   if (memo && Date.now() - memo.at < FAIL_MEMO_MS) return Promise.resolve(memo.r);
@@ -138,45 +151,50 @@ export function ensureAnalysis({ materialId, text, lang }) {
     const prep = prepare(text, lang);
     if (prep.words.length === 0) return { ok: false, reason: 'off' };
     const chunks = chunk(prep);
-    const acc = saved ? { ...saved, text, sentences: [...saved.sentences], entries: [...saved.entries], parts: { ...saved.parts } } : { v: 1, lang, at: Date.now(), text, sentences: [], entries: [], parts: {} };
-    // 前に途中まで解析してあるときは、できているかたまりは、やりなおさない
-    const have = new Set(acc.sentences.filter((x) => x.ja).map((x) => x.s));
-    const todo = chunks.filter((c) => !c.sentences.every((sn) => have.has(sn)));
-    if (todo.length === 0) { acc.partial = false; saveAnalysis(materialId, acc); return { ok: true, analysis: loadAnalysis(materialId, text) ?? acc, partial: false }; }
-    background.add(materialId);
-    let restFail = null;
-    const runOne = async (c) => {
-      const r = await runChunk(lang, c);
-      if (r.fail) return r;
-      addChunk(acc, prep, c, r.result);
-      return r;
+    // 分けた部分ごとの進み（サーバーから届いた値。届かないときは、時間からの目安）
+    const t0 = Date.now();
+    const state = chunks.map((c) => ({ words: c.words.length, server: null, done: false }));
+    const totalWords = state.reduce((n, x) => n + x.words, 0) || 1;
+    const tick = () => {
+      const sec = (Date.now() - t0) / 1000;
+      let sum = 0;
+      let est = false;
+      for (const x of state) {
+        let v;
+        if (x.done) v = 1;
+        else if (x.server !== null) v = x.server;
+        else { v = estimateByTime(sec, x.words); est = true; }
+        sum += v * x.words;
+      }
+      setProgress(materialId, { value: Math.min(1, sum / totalWords), estimated: est });
     };
-    const firstP = runOne(todo[0]);
-    const restP = todo.slice(1).map((c) => runOne(c).then((r) => {
-      if (r.fail) restFail = restFail ?? r;
-      else { acc.partial = true; saveAnalysis(materialId, acc); notify(materialId); }
-      return r;
-    }));
-    const first = await firstP;
-    if (first.fail) {
-      background.delete(materialId);
-      if (first.fail === 'limit') markLimitReached();
-      const out = { ok: false, reason: first.fail, detail: first.detail };
+    setProgress(materialId, { value: 0, estimated: true });
+    const timer = setInterval(tick, 400);
+    let outs;
+    try {
+      outs = await Promise.all(chunks.map(async (c, k) => {
+        const r = await runChunk(lang, c, 'analyze', (v) => { state[k].server = Math.max(state[k].server ?? 0, v); });
+        if (!r.fail) state[k].done = true;
+        tick();
+        return r;
+      }));
+    } finally {
+      clearInterval(timer);
+    }
+    const bad = outs.find((r) => r.fail);
+    if (bad) {
+      setProgress(materialId, null);
+      if (bad.fail === 'limit') markLimitReached();
+      const out = { ok: false, reason: bad.fail, detail: bad.detail };
       failed.set(materialId, { at: Date.now(), r: out });
       return out;
     }
-    const finish = async () => {
-      await Promise.all(restP);
-      acc.partial = !!restFail;
-      saveAnalysis(materialId, acc);
-      background.delete(materialId);
-      if (restFail?.fail === 'limit') markLimitReached();
-      notify(materialId, restFail ? { error: restFail.fail, detail: restFail.detail } : {});
-    };
-    acc.partial = todo.length > 1;
+    const acc = { v: 1, lang, at: Date.now(), text, sentences: [], entries: [], parts: {} };
+    chunks.forEach((c, k) => addChunk(acc, prep, c, outs[k].result));
+    setProgress(materialId, { value: 1, estimated: false });
     saveAnalysis(materialId, acc);
-    if (todo.length > 1) { finish(); } else background.delete(materialId);
-    return { ok: true, analysis: loadAnalysis(materialId, text) ?? acc, partial: todo.length > 1 };
+    setTimeout(() => setProgress(materialId, null), 1500);
+    return { ok: true, analysis: loadAnalysis(materialId, text) ?? acc };
   })().finally(() => inflight.delete(materialId));
   inflight.set(materialId, p);
   return p;

@@ -105,4 +105,20 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   bodies.length=0; await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash-x',system:'s',user:'u',fetchImpl:async(u,i)=>{bodies.push(JSON.parse(i.body).generationConfig.thinkingConfig);return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{}'}]}}]}),{status:200})}});
   ok(bodies[0].thinkingBudget===0,'2.5-flash: thinkingBudget 0');
 }
+// 進みぐあいの見積もり + ストリーミング
+{
+  const wordIdx=[0,2,4,6,8,10,12,14,16,18];
+  const e=(i)=>`[[${i}],"w${i}","名詞","m","",0,""]`;
+  const p0=C.estimateProgress('{"tr":["',{wordIdx,sentenceCount:1});
+  const p1=C.estimateProgress('{"tr":["訳"],"e":[',{wordIdx,sentenceCount:1});
+  const p2=C.estimateProgress('{"tr":["訳"],"e":['+[0,2,4,6,8].map(e).join(',')+',',{wordIdx,sentenceCount:1});
+  const p3=C.estimateProgress('{"tr":["訳"],"e":['+wordIdx.map(e).join(',')+'],"p":{}}',{wordIdx,sentenceCount:1});
+  ok(p0>=0&&p0<=0.1&&p1<p2&&p2<p3&&p3<=0.97&&p0<p1,'progress increases with output: '+[p0,p1,p2,p3].map(x=>x.toFixed(2)).join(' < '));
+  ok(C.estimateProgress('',{wordIdx,sentenceCount:1})===0,'empty output -> 0');
+  // SSE stream
+  const sse=(parts)=>new Response(new ReadableStream({start(c){const enc=new TextEncoder();for(const t of parts)c.enqueue(enc.encode('data: '+JSON.stringify({candidates:[{content:{parts:[{text:t}]}}]})+'\r\n\r\n'));c.close();}}),{status:200});
+  const urls=[]; const seen=[];
+  const out=await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash',system:'s',user:'u',fetchImpl:async(u)=>{urls.push(String(u));return sse(['{"tr":["a"],','"e":[],"p":{}}'])},onText:(t)=>seen.push(t.length)});
+  ok(out==='{"tr":["a"],"e":[],"p":{}}'&&urls[0].includes('streamGenerateContent?alt=sse')&&seen.length===2&&seen[0]<seen[1],'streaming: text accumulates and onText called per chunk: '+seen);
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');
