@@ -5,7 +5,6 @@ import { getUiLang, setUiLang, t } from './lib/i18n.js';
 import { loadSettings, saveSettings } from './lib/settings.js';
 import { runBack } from './lib/backRegistry.js';
 import { ensureAnalysis, needsAnalysis } from './lib/ai/analyze.js';
-import { recordUse, decideIfDue, uxVisible } from './lib/uxExperiment.js';
 import { checkAndNotify, registerServiceWorker, scheduleDailyTrigger } from './lib/notify.js';
 import Home from './screens/Home.jsx';
 import Reader from './screens/Reader.jsx';
@@ -87,16 +86,6 @@ export default function App() {
   // 新しく達成したことが見つかったら、自動で今日の達成ノートに書く（学習中、定期的に・画面を切り替えたときに確認する）
   const [toast, setToast] = useState(null);
 
-  // ボタン配置の比較実験：期間がたっていたら、使われなかった方を消す。左上の「戻る」を押した回数も数える
-  const [, setUxTick] = useState(0);
-  useEffect(() => {
-    const apply = () => { document.documentElement.dataset.uxBack = ['top', 'bottom'].find((w) => uxVisible('back', w) && !uxVisible('back', w === 'top' ? 'bottom' : 'top')) ?? ''; };
-    if (decideIfDue()) setUxTick((n) => n + 1);
-    apply();
-    const onClick = (e) => { if (e.target.closest?.('.back-btn')) recordUse('back', 'top'); };
-    document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
-  }, []);
   useEffect(() => {
     if (phase !== 'app') return undefined;
     const run = () => {
@@ -340,9 +329,6 @@ export default function App() {
       {screen === 'notes' && <NotesScreen onBack={() => setScreen('home')} />}
       {screen === 'medals' && <MedalAlbum onBack={() => setScreen('home')} />}
       {screen === 'stamps' && <StampScreen onBack={() => setScreen('home')} />}
-      {phase === 'app' && screen !== 'home' && screen !== 'tip' && uxVisible('back', 'bottom') && (
-        <button className="back-pill" onClick={() => { recordUse('back', 'bottom'); runBack(); }} data-testid="back-bottom" aria-label={t('common.back', '← 戻る')}>{t('common.back', '← 戻る')}</button>
-      )}
       {phase === 'app' && screen !== 'home' && screen !== 'tip' && trail.length >= 2 && (
         <button className="home-fab" onClick={() => setScreen('home')} aria-label={t('common.home', 'ホームに戻る')} data-testid="home-fab">🏠</button>
       )}

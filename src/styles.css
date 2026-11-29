@@ -923,7 +923,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .reader-nav { left: auto; right: 10px; transform: none; gap: 6px; padding: 4px 8px; }
 .reader-nav-label { min-width: 52px; font-size: 12px; }
 .home-fab { bottom: calc(70px + env(safe-area-inset-bottom)); width: 46px; height: 46px; font-size: 21px; }
-[data-ux-back='bottom'] .back-btn { visibility: hidden; }
 
 /* ===== 復習の予定（ステップ → 時刻 → 単語）===== */
 .sched { margin-top: 12px; }
@@ -1014,3 +1013,7 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 .tip-progress-bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .55) 50%, transparent 70%); animation: tip-shine 1.4s linear infinite; }
 @keyframes tip-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .tip-progress-meta { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: #8a6a00; font-variant-numeric: tabular-nums; }
+
+/* 読んでいる画面：最後の文まで、下にスクロールできるように、本文の下に広い余白を入れる（下のボタンや小窓にかぶらない） */
+.reader .content { padding-bottom: calc(46vh + env(safe-area-inset-bottom)); }
+.reader .content.has-card { padding-bottom: calc(60vh + env(safe-area-inset-bottom)); }

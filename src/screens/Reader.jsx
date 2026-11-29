@@ -14,7 +14,6 @@ import ConjTable from '../components/ConjTable.jsx';
 import SpeakButton from '../components/SpeakButton.jsx';
 import SpeedSwitch from '../components/SpeedSwitch.jsx';
 import { useBackHandler } from '../lib/backRegistry.js';
-import { recordUse, uxVisible } from '../lib/uxExperiment.js';
 import { t } from '../lib/i18n.js';
 import Reading from '../components/Reading.jsx';
 import { loadAlwaysDetail, saveAlwaysDetail } from '../lib/detailPref.js';
@@ -586,17 +585,15 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
           ← 戻る
         </button>
         <h2 className="title">{displayTitle}</h2>
-        {uxVisible('save', 'top') ? (
-          <button
-            className="btn primary small"
-            onClick={() => { recordUse('save', 'top'); handleSave(); }}
-            disabled={highlights.length === 0 || saving}
-            aria-label="ハイライトした単語を保存"
-            data-testid="save-top"
-          >
-            保存{highlights.length > 0 ? ` (${highlights.length})` : ''}
-          </button>
-        ) : <span className="topbar-spacer" />}
+        <button
+          className="btn primary small"
+          onClick={() => handleSave()}
+          disabled={highlights.length === 0 || saving}
+          aria-label="ハイライトした単語を保存"
+          data-testid="save-top"
+        >
+          保存{highlights.length > 0 ? ` (${highlights.length})` : ''}
+        </button>
       </header>
 
       {meta?.note && <div className="note">{meta.note}</div>}
@@ -817,11 +814,6 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       {/* 画面下の操作：保存（中央）・前後の文章（右）・音声の速さ（右下）。翻訳カードが出ている間は、かぶらないよう隠す */}
       {!range && (
         <>
-          {uxVisible('save', 'bottom') && (
-            <button className="save-pill" onClick={() => { recordUse('save', 'bottom'); handleSave(); }} disabled={highlights.length === 0 || saving} data-testid="save-bottom" aria-label="ハイライトした単語を保存">
-              {t('reader.save', '保存')}{highlights.length > 0 ? ` (${highlights.length})` : ''}
-            </button>
-          )}
           {nav && (nav.prev || nav.next || nav.isBook) && (
         <nav className="reader-nav" data-testid="reader-nav" aria-label={nav.kind === 'page' ? t('nav.pages', 'ページの移動') : t('nav.texts', '文章の移動')}>
           <button className="btn reader-nav-btn" disabled={!nav.prev} onClick={() => go(nav.prev)} data-testid="nav-prev"

@@ -58,9 +58,9 @@ export function decideIfDue(now = Date.now()) {
 }
 
 // 決定済みなら、残した位置だけ表示する。実験中は両方
+// 実験は終了：戻る・保存ボタンは、上のものだけ残す（下の「戻る」「保存」は出さない）
 export function uxVisible(kind, where) {
-  const d = loadUx().decided[kind];
-  return !d || d === where;
+  return where === 'top';
 }
 
 export function uxSummary(now = Date.now()) {
