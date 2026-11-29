@@ -9,7 +9,7 @@ export const SPEEDS = SPEED_STEPS;
 const nearestIndex = (v) => SPEED_STEPS.reduce((best, s, i) => (Math.abs(s - v) < Math.abs(SPEED_STEPS[best] - v) ? i : best), 0);
 
 // floating: 画面の右下に固定して出す
-export default function SpeedSwitch({ className = '', floating = false }) {
+export default function SpeedSwitch({ className = '', floating = false, onChange }) {
   const [idx, setIdx] = useState(() => nearestIndex(loadSettings().speechRate || 1));
   const track = useRef(null);
   const drag = useRef(false);
@@ -18,6 +18,7 @@ export default function SpeedSwitch({ className = '', floating = false }) {
     const k = Math.max(0, Math.min(last, i));
     setIdx(k);
     saveSettings({ speechRate: SPEED_STEPS[k] });
+    onChange?.(SPEED_STEPS[k]);
   };
   const fromX = (x) => {
     const r = track.current.getBoundingClientRect();

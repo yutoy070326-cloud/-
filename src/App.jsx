@@ -59,16 +59,7 @@ export default function App() {
   const [phase, setPhase] = useState('gate'); // 'gate' | 'intro' | 'app' | 'finish'
   const [char, setChar] = useState(null); // 開始時に出たキャラクター（'boy' | 'girl'）
   const [bonus, setBonus] = useState(null); // ログインボーナス（スタンプ＋積み木）
-  const [trail, setTrail] = useState([]); // ホームから何画面ぶん進んだか
   const [finish, setFinish] = useState(null); // { noteId, lines, medals, farewellChar }
-  // ホームから2画面以上進んだら「ホームへ」ボタンを出す（戻るボタンはそのまま使える）
-  useEffect(() => {
-    setTrail((t) => {
-      if (screen === 'home') return [];
-      const i = t.indexOf(screen);
-      return i >= 0 ? t.slice(0, i + 1) : [...t, screen];
-    });
-  }, [screen]);
   const begin = () => {
     const s = startSession();
     setChar(s.char);
@@ -329,9 +320,6 @@ export default function App() {
       {screen === 'notes' && <NotesScreen onBack={() => setScreen('home')} />}
       {screen === 'medals' && <MedalAlbum onBack={() => setScreen('home')} />}
       {screen === 'stamps' && <StampScreen onBack={() => setScreen('home')} />}
-      {phase === 'app' && screen !== 'home' && screen !== 'tip' && trail.length >= 2 && (
-        <button className="home-fab" onClick={() => setScreen('home')} aria-label={t('common.home', 'ホームに戻る')} data-testid="home-fab">🏠</button>
-      )}
       {toast && phase === 'app' && <div className="toast" role="status" data-testid="toast">{toast}</div>}
       {phase === 'app' && bonus && <LoginBonus bonus={bonus} onClose={() => setBonus(null)} />}
       {phase === 'gate' && <StartGate onStart={begin} />}

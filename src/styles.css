@@ -920,7 +920,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .save-pill { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 45; padding: 10px 16px; border: none; border-radius: 24px; background: #3b5bdb; color: #fff; font: inherit; font-size: 14px; font-weight: 700; box-shadow: 0 4px 12px rgba(0, 0, 0, .3); cursor: pointer; }
 .save-pill:disabled { opacity: .45; }
 .back-pill { position: fixed; left: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 45; padding: 10px 14px; border: none; border-radius: 24px; background: #1f1d1a; color: #fff; font: inherit; font-size: 13px; font-weight: 700; box-shadow: 0 4px 12px rgba(0, 0, 0, .35); cursor: pointer; }
-.reader-nav { left: auto; right: 10px; transform: none; gap: 6px; padding: 4px 8px; }
+.reader-nav { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(60px + env(safe-area-inset-bottom)); gap: 6px; padding: 4px 8px; } /* 下の中央の、少し上（右下の「Powered by Netlify」にかぶらないように） */
 .reader-nav-label { min-width: 52px; font-size: 12px; }
 .home-fab { bottom: calc(70px + env(safe-area-inset-bottom)); width: 46px; height: 46px; font-size: 21px; }
 
@@ -1017,3 +1017,10 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 /* 読んでいる画面：最後の文まで、下にスクロールできるように、本文の下に広い余白を入れる（下のボタンや小窓にかぶらない） */
 .reader .content { padding-bottom: calc(46vh + env(safe-area-inset-bottom)); }
 .reader .content.has-card { padding-bottom: calc(60vh + env(safe-area-inset-bottom)); }
+
+/* 音声マークの横の、小さな速さボタン */
+.speed-chip { margin-left: 2px; padding: 1px 7px; border: 1px solid currentColor; border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: 11px; line-height: 1.5; opacity: .8; cursor: pointer; vertical-align: middle; }
+.speed-pop-backdrop { position: fixed; inset: 0; z-index: 80; background: transparent; }
+.speed-pop { position: fixed; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 10px 12px 12px; border-radius: 16px; background: #fff; color: #1f1d1a; box-shadow: 0 6px 22px rgba(0, 0, 0, .4); }
+.speed-pop-title { margin-bottom: 6px; font-size: 12px; font-weight: 700; text-align: center; }
+.speed-pop .speed-slider { box-shadow: none; padding: 0; background: transparent; }

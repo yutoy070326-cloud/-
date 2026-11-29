@@ -12,7 +12,6 @@ import WordDetail from '../components/WordDetail.jsx';
 import FormTags from '../components/FormTags.jsx';
 import ConjTable from '../components/ConjTable.jsx';
 import SpeakButton from '../components/SpeakButton.jsx';
-import SpeedSwitch from '../components/SpeedSwitch.jsx';
 import { useBackHandler } from '../lib/backRegistry.js';
 import { t } from '../lib/i18n.js';
 import Reading from '../components/Reading.jsx';
@@ -664,6 +663,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
                       <div className="sent-trans" lang="ja" data-testid="sent-trans">
                         <SpeakButton
                           className="sent-speak"
+                          speed={false}
                           lang={lang}
                           text={para.tokens.filter((_, i) => para.starts[i] >= st.start && para.starts[i] < st.end).map((t) => t.text).join('').trim()}
                         />
@@ -825,7 +825,6 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
             aria-label={nav.kind === 'page' ? (nav.next ? t('nav.nextpage', '次のページ') : t('nav.addpage', '次のページを登録')) : t('nav.nexttext', '次の文章')}>›</button>
         </nav>
       )}
-          <SpeedSwitch floating />
         </>
       )}
 

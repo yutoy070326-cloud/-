@@ -9,7 +9,6 @@ import { getDetail } from '../lib/dictionary.js';
 import FormTags from '../components/FormTags.jsx';
 import ConjTable from '../components/ConjTable.jsx';
 import SpeakButton from '../components/SpeakButton.jsx';
-import SpeedSwitch from '../components/SpeedSwitch.jsx';
 import Reading from '../components/Reading.jsx';
 import { loadAlwaysDetail, saveAlwaysDetail } from '../lib/detailPref.js';
 import { loadSettings } from '../lib/settings.js';
@@ -228,7 +227,6 @@ export default function Review({ filter, onExit }) {
           </section>
         )}
       </main>
-      <SpeedSwitch floating />
       {tut.node}
     </div>
   );
