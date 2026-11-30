@@ -19,8 +19,8 @@ export default async (req) => {
 
   try {
     const q = await checkAndCount(getStore('ai-usage'), v.value.deviceId, {
-      perDevice: Number(env.AI_DAILY_LIMIT_PER_DEVICE) || 30,
-      global: Number(env.AI_DAILY_LIMIT_GLOBAL) || 200,
+      perDevice: Number(env.AI_DAILY_LIMIT_PER_DEVICE) || 100,
+      global: Number(env.AI_DAILY_LIMIT_GLOBAL) || 500,
     }, Date.now(), v.value.cont ? 0.25 : 1);
     if (!q.ok) return json(429, { error: 'limit', scope: q.scope, limit: q.limit });
     const jobId = newId();

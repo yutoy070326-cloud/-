@@ -1,5 +1,5 @@
 // AIの解析結果を、スマホの中に保存する。1つの文章（ページ）につき1つ。
-import { STORE_KEY, MAX_SAVED, LIMIT_KEY } from './config.js';
+import { STORE_KEY, MAX_SAVED, LIMIT_KEY, BUSY_KEY } from './config.js';
 import { textKey } from '../folders.js';
 
 const read = () => {
@@ -53,4 +53,8 @@ export function removeAnalysis(materialId) {
 const today = () => new Date().toISOString().slice(0, 10);
 export const markLimitReached = () => { try { localStorage.setItem(LIMIT_KEY, today()); } catch { /* ignore */ } };
 export const limitReachedToday = () => { try { return localStorage.getItem(LIMIT_KEY) === today(); } catch { return false; } };
-export const clearLimitMark = () => { try { localStorage.removeItem(LIMIT_KEY); } catch { /* ignore */ } };
+// AI会社側の「短い時間あたりの回数制限」は、1日ぶんの上限とは別。3分だけ、AIを呼ばずに待つ
+const BUSY_MS = 3 * 60 * 1000;
+export const markBusy = () => { try { localStorage.setItem(BUSY_KEY, String(Date.now())); } catch { /* ignore */ } };
+export const busyNow = () => { try { return Date.now() - Number(localStorage.getItem(BUSY_KEY) || 0) < BUSY_MS; } catch { return false; } };
+export const clearLimitMark = () => { try { localStorage.removeItem(LIMIT_KEY); localStorage.removeItem(BUSY_KEY); } catch { /* ignore */ } };

@@ -4,7 +4,7 @@ import { tokenize } from '../tokenize.js';
 import { splitPlain } from '../translate.js';
 import { loadSettings, saveSettings } from '../settings.js';
 import { AI_ENDPOINT, CHUNK_WORDS, POLL_MS, POLL_MAX_MS, LAST_KEY } from './config.js';
-import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday } from './store.js';
+import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday, markBusy, busyNow } from './store.js';
 
 const inflight = new Map(); // 同じ文章を二重に頼まない
 const failed = new Map(); // 失敗した直後は、同じ文章でやりなおさない（ヒント画面→リーダーで、二重に回数を使わないため）
@@ -112,7 +112,7 @@ async function runChunk(lang, c, mode = 'analyze', onProgress, cont = false) {
     if (st.fail) return st;
     if (st.data.status === 'done') return { result: st.data.result, meta: st.data.meta ?? null };
     if (st.data.status === 'pending' && typeof st.data.progress === 'number') onProgress?.(st.data.progress);
-    if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'limit' : st.data.error === 'not_configured' ? 'not_configured' : 'error', detail: String(st.data.error ?? '').slice(0, 120) }; // AI会社側の無料枠の上限も「上限」として扱う
+    if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'busy' : st.data.error === 'not_configured' ? 'not_configured' : 'error', detail: String(st.data.error ?? '').slice(0, 120) }; // AI会社側の回数制限（1分あたりなど）は、1日ぶんの上限とは別に扱う（少し待てば、また使える）
   }
   return { fail: 'error', detail: 'poll_timeout' };
 }
@@ -130,7 +130,7 @@ function addChunk(acc, { tokens, sentences }, c, r) {
 
 // 開いたとき、AIの解析がまだ必要か（必要なら、ヒント画面で待つ）
 export function needsAnalysis({ materialId, text, lang }) {
-  if (!materialId || !aiAvailable(lang) || limitReachedToday()) return false;
+  if (!materialId || !aiAvailable(lang) || limitReachedToday() || busyNow()) return false;
   const saved = loadAnalysis(materialId, text);
   return !saved || !!saved.partial; // 以前の版で途中までだったものは、はじめから解析しなおす
 }
@@ -144,6 +144,7 @@ export function ensureAnalysis({ materialId, text, lang }) {
   const saved = loadAnalysis(materialId, text);
   if (saved && !saved.partial) return Promise.resolve({ ok: true, analysis: saved });
   if (limitReachedToday()) return Promise.resolve({ ok: false, reason: 'limit' });
+  if (busyNow()) return Promise.resolve({ ok: false, reason: 'busy' });
   const memo = failed.get(materialId);
   if (memo && Date.now() - memo.at < FAIL_MEMO_MS) return Promise.resolve(memo.r);
   if (inflight.has(materialId)) return inflight.get(materialId);
@@ -173,7 +174,12 @@ export function ensureAnalysis({ materialId, text, lang }) {
     let outs;
     try {
       outs = await Promise.all(chunks.map(async (c, k) => {
-        const r = await runChunk(lang, c, 'analyze', (v) => { state[k].server = Math.max(state[k].server ?? 0, v); }, k > 0);
+        let r = await runChunk(lang, c, 'analyze', (v) => { state[k].server = Math.max(state[k].server ?? 0, v); }, k > 0);
+        // AI会社側が混んでいる（回数制限）ときは、少し待って、2回までやりなおす
+        for (let a = 0; a < 2 && r.fail === 'busy'; a++) {
+          await new Promise((res) => setTimeout(res, 12000 * (a + 1)));
+          r = await runChunk(lang, c, 'analyze', (v) => { state[k].server = Math.max(state[k].server ?? 0, v); }, true);
+        }
         if (!r.fail) state[k].done = true;
         tick();
         return r;
@@ -185,6 +191,7 @@ export function ensureAnalysis({ materialId, text, lang }) {
     if (bad) {
       setProgress(materialId, null);
       if (bad.fail === 'limit') markLimitReached();
+      if (bad.fail === 'busy') markBusy();
       const out = { ok: false, reason: bad.fail, detail: bad.detail };
       failed.set(materialId, { at: Date.now(), r: out });
       return out;
@@ -220,7 +227,7 @@ export function ensureGrammar({ materialId, text, lang }) {
     let n = 0;
     for (const x of todo) { cur.push(x); n += x.s.split(/\s+/).length; if (n >= 80) { groups.push(cur); cur = []; n = 0; } }
     if (cur.length) groups.push(cur);
-    const outs = await Promise.all(groups.map(async (g) => ({ g, r: await runChunk(lang, { sentences: g.map((x) => x.s), words: [] }, 'grammar') })));
+    const outs = await Promise.all(groups.map(async (g, gi) => ({ g, r: await runChunk(lang, { sentences: g.map((x) => x.s), words: [] }, 'grammar', undefined, gi > 0) })));
     const bad = outs.find((o) => o.r.fail);
     const fresh = loadAnalysis(materialId, text) ?? saved;
     for (const { g, r } of outs) {
@@ -230,6 +237,7 @@ export function ensureGrammar({ materialId, text, lang }) {
     saveAnalysis(materialId, { ...fresh, text });
     if (bad) {
       if (bad.r.fail === 'limit') markLimitReached();
+      if (bad.r.fail === 'busy') markBusy();
       return { ok: false, reason: bad.r.fail, detail: bad.r.detail, analysis: loadAnalysis(materialId, text) };
     }
     return { ok: true, analysis: loadAnalysis(materialId, text) };

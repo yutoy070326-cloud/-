@@ -370,6 +370,7 @@ export default {
  "settings.ai.total": "total",
  "settings.ai.slowest": "slowest part",
  "settings.ai.parts": " parts",
+ "ai.busy": "The AI is busy (rate limit), so the analysis could not be done. Please open this again in a few minutes. The simple dictionary is shown for now. (Tap to dismiss)",
  "tip.sec": "s",
  "tip.loading": "The AI is analyzing the text…",
  "tip.approx": "about ",

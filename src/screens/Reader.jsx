@@ -596,9 +596,10 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       </header>
 
       {meta?.note && <div className="note">{meta.note}</div>}
-      {aiNoteOpen && ['loading', 'limit', 'offline', 'passcode', 'error', 'not_configured'].includes(aiStatus) && (
+      {aiNoteOpen && ['loading', 'busy', 'limit', 'offline', 'passcode', 'error', 'not_configured'].includes(aiStatus) && (
         <div className={'ai-banner ' + aiStatus} role="status" onClick={() => aiStatus !== 'loading' && setAiNoteOpen(false)} data-testid="ai-banner">
           {aiStatus === 'loading' && t('ai.loading', '🤖 AIが解析しています…できるまでは、簡易辞書で表示します。')}
+          {aiStatus === 'busy' && t('ai.busy', 'AIが混み合っている（回数制限）ため、解析できませんでした。数分たってから、もう一度開いてください。いまは簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'limit' && t('ai.limit', '今日のAIの回数の上限に達しました。今の簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'offline' && t('ai.offline', 'AIにつながらないため、簡易辞書で表示しています。（タップで消えます）')}
           {aiStatus === 'not_configured' && t('ai.notconfigured', 'AIの設定がまだ終わっていないため、簡易辞書で表示しています。（タップで消えます）')}
