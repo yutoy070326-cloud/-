@@ -18,7 +18,7 @@ export default async (req) => {
       return json(200, { status: 'pending', progress: typeof job.progress === 'number' ? job.progress : null });
     }
     await jobs.delete(jobId); // 受け取ったら片づける
-    return json(200, job.status === 'done' ? { status: 'done', result: job.result } : { status: 'error', error: job.error ?? 'failed' });
+    return json(200, job.status === 'done' ? { status: 'done', result: job.result, meta: job.meta ?? null } : { status: 'error', error: job.error ?? 'failed' });
   } catch {
     return json(503, { error: 'store_unavailable' });
   }

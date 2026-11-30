@@ -3,7 +3,7 @@
 import { tokenize } from '../tokenize.js';
 import { splitPlain } from '../translate.js';
 import { loadSettings, saveSettings } from '../settings.js';
-import { AI_ENDPOINT, CHUNK_WORDS, POLL_MS, POLL_MAX_MS } from './config.js';
+import { AI_ENDPOINT, CHUNK_WORDS, POLL_MS, POLL_MAX_MS, LAST_KEY } from './config.js';
 import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday } from './store.js';
 
 const inflight = new Map(); // 同じ文章を二重に頼まない
@@ -101,8 +101,8 @@ async function call(path, init) {
   try { return { data: await res.json() }; } catch { return { fail: 'error', detail: 'bad_json' }; }
 }
 
-async function runChunk(lang, c, mode = 'analyze', onProgress) {
-  const started = await call(AI_ENDPOINT.start, { method: 'POST', body: JSON.stringify({ lang, mode, deviceId: deviceId(), words: mode === 'grammar' ? [] : c.words.map((w) => ({ i: w.i, t: w.t })), sentences: c.sentences }) });
+async function runChunk(lang, c, mode = 'analyze', onProgress, cont = false) {
+  const started = await call(AI_ENDPOINT.start, { method: 'POST', body: JSON.stringify({ lang, mode, cont, deviceId: deviceId(), words: mode === 'grammar' ? [] : c.words.map((w) => ({ i: w.i, t: w.t })), sentences: c.sentences }) });
   if (started.fail) return started;
   const jobId = started.data.jobId;
   const t0 = Date.now();
@@ -110,7 +110,7 @@ async function runChunk(lang, c, mode = 'analyze', onProgress) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     const st = await call(`${AI_ENDPOINT.status}?job=${jobId}`);
     if (st.fail) return st;
-    if (st.data.status === 'done') return { result: st.data.result };
+    if (st.data.status === 'done') return { result: st.data.result, meta: st.data.meta ?? null };
     if (st.data.status === 'pending' && typeof st.data.progress === 'number') onProgress?.(st.data.progress);
     if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'limit' : st.data.error === 'not_configured' ? 'not_configured' : 'error', detail: String(st.data.error ?? '').slice(0, 120) }; // AI会社側の無料枠の上限も「上限」として扱う
   }
@@ -173,7 +173,7 @@ export function ensureAnalysis({ materialId, text, lang }) {
     let outs;
     try {
       outs = await Promise.all(chunks.map(async (c, k) => {
-        const r = await runChunk(lang, c, 'analyze', (v) => { state[k].server = Math.max(state[k].server ?? 0, v); });
+        const r = await runChunk(lang, c, 'analyze', (v) => { state[k].server = Math.max(state[k].server ?? 0, v); }, k > 0);
         if (!r.fail) state[k].done = true;
         tick();
         return r;
@@ -192,6 +192,11 @@ export function ensureAnalysis({ materialId, text, lang }) {
     const acc = { v: 1, lang, at: Date.now(), text, sentences: [], entries: [], parts: {} };
     chunks.forEach((c, k) => addChunk(acc, prep, c, outs[k].result));
     setProgress(materialId, { value: 1, estimated: false });
+    // 直前の解析にかかった時間などを、設定画面で見られるように残す（どこが遅いか調べるため）
+    try {
+      const slow = Math.max(...outs.map((r) => r.meta?.ms ?? 0));
+      localStorage.setItem(LAST_KEY, JSON.stringify({ at: Date.now(), words: prep.words.length, chunks: chunks.length, totalMs: Date.now() - t0, slowestMs: slow || null, model: outs.find((r) => r.meta?.model)?.meta.model ?? null }));
+    } catch { /* 無視 */ }
     saveAnalysis(materialId, acc);
     setTimeout(() => setProgress(materialId, null), 1500);
     return { ok: true, analysis: loadAnalysis(materialId, text) ?? acc };

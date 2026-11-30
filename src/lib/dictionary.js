@@ -7,6 +7,18 @@ import { readingInfo } from './reading.js';
 
 const RAW = {
   en: [
+    // ごく短い言葉（AIの解析では省くことがあるので、アプリの辞書で答える）
+    ['the', 'the', '冠詞', 'その、あの（特定のものを指す）', ''],
+    ['a|an', 'a', '冠詞', 'ひとつの、ある', 'a / an（母音の前で an）'],
+    ['to', 'to', '前置詞', '〜へ、〜まで；（不定詞）〜すること', ''],
+    ['of', 'of', '前置詞', '〜の、〜について', ''],
+    ['in', 'in', '前置詞', '〜の中に、〜で', ''],
+    ['on', 'on', '前置詞', '〜の上に、〜に接して', ''],
+    ['at', 'at', '前置詞', '〜で、〜に（場所・時刻）', ''],
+    ['and', 'and', '接続詞', 'そして、〜と', ''],
+    ['or', 'or', '接続詞', 'または', ''],
+    ['but', 'but', '接続詞', 'しかし', ''],
+    ['is|are|am|was|were|be|been|being', 'be', '動詞', '〜である、〜にいる', 'be – was/were – been'],
     ['woke up|wake up|wakes up|waking up|woken up', 'wake up', '句動詞', '目を覚ます、起きる', 'wake up – woke up – woken up'],
     ['early', 'early', '副詞/形容詞', '早く、早い', ''],
     ['raining|rained|rains|rain', 'rain', '動詞/名詞', '雨が降る；雨', 'rain – rained – rained'],

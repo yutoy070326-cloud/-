@@ -21,7 +21,7 @@ export default async (req) => {
     const q = await checkAndCount(getStore('ai-usage'), v.value.deviceId, {
       perDevice: Number(env.AI_DAILY_LIMIT_PER_DEVICE) || 30,
       global: Number(env.AI_DAILY_LIMIT_GLOBAL) || 200,
-    });
+    }, Date.now(), v.value.cont ? 0.25 : 1);
     if (!q.ok) return json(429, { error: 'limit', scope: q.scope, limit: q.limit });
     const jobId = newId();
     const nonce = newId(); // バックグラウンド関数だけが知っている合言葉（外から直接呼ばれないように）

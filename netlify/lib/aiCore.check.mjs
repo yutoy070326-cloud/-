@@ -101,7 +101,7 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
     if(b.generationConfig.thinkingConfig && String(url).includes('gemini-4-flash')) return new Response('{"error":{"code":400,"message":"bad thinking"}}',{status:400});
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{}'}]}}]}),{status:200}); };
   await C.callGemini({apiKey:'g-key',model:'gemini-4-flash',system:'s',user:'u',fetchImpl:f});
-  ok(JSON.stringify(bodies)==='[{"thinkingLevel":"low"},null]','gen>=3: thinkingLevel low, then retried without on 400: '+JSON.stringify(bodies));
+  ok(JSON.stringify(bodies)==='[{"thinkingLevel":"minimal"},{"thinkingLevel":"low"},null]','gen>=3: thinkingLevel minimal -> low -> none on 400: '+JSON.stringify(bodies));
   bodies.length=0; await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash-x',system:'s',user:'u',fetchImpl:async(u,i)=>{bodies.push(JSON.parse(i.body).generationConfig.thinkingConfig);return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{}'}]}}]}),{status:200})}});
   ok(bodies[0].thinkingBudget===0,'2.5-flash: thinkingBudget 0');
 }
@@ -120,5 +120,22 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   const urls=[]; const seen=[];
   const out=await C.callGemini({apiKey:'g-key',model:'gemini-2.5-flash',system:'s',user:'u',fetchImpl:async(u)=>{urls.push(String(u));return sse(['{"tr":["a"],','"e":[],"p":{}}'])},onText:(t)=>seen.push(t.length)});
   ok(out==='{"tr":["a"],"e":[],"p":{}}'&&urls[0].includes('streamGenerateContent?alt=sse')&&seen.length===2&&seen[0]<seen[1],'streaming: text accumulates and onText called per chunk: '+seen);
+}
+// 速さの工夫：短い形式・品詞の番号・小さな数え方
+{
+  const pr=C.buildPrompt({lang:'en',words:[{i:0,t:'the'},{i:2,t:'cat'}],sentences:['The cat.'],mode:'analyze'});
+  ok(pr.system.includes('0=動詞')&&pr.system.includes('12=熟語')&&pr.system.includes('SKIP entries for the most trivial function words'),'prompt: compact entries, integer pos, skip trivial words (non-ko)');
+  ok(C.buildPrompt({lang:'ko',words:[{i:0,t:'a'}],sentences:['a'],mode:'analyze'}).system.includes('Cover every content word'),'korean prompt does not skip words');
+  const n=C.normalizeOutput({tr:['x'],e:[[[2],'cat',1,'猫'],[[0],'the',99,'x']]},{wordIdx:[0,2],sentenceCount:1});
+  ok(n.e.length===2&&n.e[0][2]==='名詞'&&n.e[0][3]==='猫'&&n.e[0][4]===''&&n.e[1][2]==='その他','normalize: integer pos -> label, short entries ok, bad pos -> その他');
+  const mem2=new Map(); const st={async get(k){return mem2.get(k)??null},async setJSON(k,v){mem2.set(k,v)}};
+  const lim2={perDevice:2,global:10};
+  const a1=await C.checkAndCount(st,'devWeight1',lim2,Date.now(),1);
+  const a2=await C.checkAndCount(st,'devWeight1',lim2,Date.now(),0.25);
+  const a3=await C.checkAndCount(st,'devWeight1',lim2,Date.now(),0.25);
+  const a4=await C.checkAndCount(st,'devWeight1',lim2,Date.now(),1);
+  const a5=await C.checkAndCount(st,'devWeight1',lim2,Date.now(),1);
+  ok(a1.ok&&a2.ok&&a3.ok&&a4.ok&&!a5.ok,'weighted count: continuation chunks cost 0.25 each: '+[a1,a2,a3,a4,a5].map(x=>x.ok).join(','));
+  ok(C.validateInput({lang:'en',deviceId:'abcdef123456',words:[{i:0,t:'a'}],sentences:['a'],cont:true}).value.cont===true,'cont flag passes validation');
 }
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

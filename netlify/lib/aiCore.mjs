@@ -37,7 +37,7 @@ export function validateInput(body) {
   // 長すぎる入力は、切り捨てずに断る（高いお金がかかる使われ方を防ぐ）
   if (rawSentences.some((s) => typeof s !== 'string' || s.length > 1200) || rawSentences.reduce((n, s) => n + s.length, 0) > LIMITS.maxText) return { ok: false, error: 'too_long' };
   const sentences = rawSentences.map((s) => str(s, 1200));
-  return { ok: true, value: { lang, deviceId, words, sentences, mode } };
+  return { ok: true, value: { lang, deviceId, words, sentences, mode, cont: body.cont === true } };
 }
 
 // ---- あいことば（パスコード）----
@@ -53,7 +53,8 @@ export const newId = () => crypto.randomBytes(16).toString('hex');
 // ---- 1日の回数制限（端末ごと・全体）----
 export const dayKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 10); // UTCの日付
 // store: { get(key,{type:'json'}), setJSON(key,value) } （Netlify Blobs と同じ形）
-export async function checkAndCount(store, deviceId, { perDevice, global }, now = Date.now()) {
+// weight: 1回の解析を、いくつかに分けて頼むとき、2つ目以降は小さい数（0.25）で数える（分けても、回数をたくさん使わないように）
+export async function checkAndCount(store, deviceId, { perDevice, global }, now = Date.now(), weight = 1) {
   const day = dayKey(now);
   const gKey = `d:${day}:global`;
   const dKey = `d:${day}:dev:${deviceId}`;
@@ -61,9 +62,9 @@ export async function checkAndCount(store, deviceId, { perDevice, global }, now 
   const d = (await store.get(dKey, { type: 'json' }))?.n ?? 0;
   if (g >= global) return { ok: false, scope: 'global', limit: global };
   if (d >= perDevice) return { ok: false, scope: 'device', limit: perDevice };
-  await store.setJSON(gKey, { n: g + 1 });
-  await store.setJSON(dKey, { n: d + 1 });
-  return { ok: true, remaining: perDevice - d - 1 };
+  await store.setJSON(gKey, { n: g + weight });
+  await store.setJSON(dKey, { n: d + weight });
+  return { ok: true, remaining: Math.max(0, Math.floor(perDevice - d - weight)) };
 }
 
 // ---- AIへのお願い ----
@@ -84,16 +85,18 @@ export function buildPrompt({ lang, words, sentences, mode }) {
     'Reply with ONE JSON object only (no markdown, no explanation) in exactly this shape:',
     '{"tr":[...],"e":[...],"p":{...}}',
     '"tr": Japanese translations of the sentences, same count and order as the sentences.',
-    '"e": entries covering EVERY word index (skip nothing except pure punctuation). Each entry is an array:',
-    '  [indices, lemma, pos, meaning, form, kind, template]',
+    '"e": entries for the words. Each entry is an array; keep it SHORT (the reply must be fast to write):',
+    '  [indices, lemma, pos, meaning] for a normal word, in its normal form. Add a 5th item form ONLY when the word is inflected. Add 6th item 1 and 7th item template ONLY for an idiom/phrase.',
     '  - indices: array of word indices that form the entry. For a single word, one index. For an idiom / phrasal verb / fixed expression, list ALL word indices that belong to it, including a slot word inside it (e.g. "took him to" for the idiom "take 人 to" -> the indices of took, him, to). Indices may be non-adjacent.',
     '  - lemma: dictionary form. For verbs ALWAYS give the base form (infinitive). For an idiom give the idiom in base form, with slots written like "take 人 to".',
-    '  - pos: one of ' + POS_LABELS.join(' / ') + ' (Japanese). Use 熟語 for idioms and phrasal verbs.',
-    '  - meaning: short Japanese meaning that fits THIS context (at most 40 characters).',
-    '  - form: Japanese label of the inflected form, e.g. 過去形 / 過去分詞 / 現在進行形 / 三人称単数現在形 / 複数形 / 原形 / 直説法現在・1人称単数 ; empty string if the word is in its base form or has no form.',
-    '  - kind: 0 for a normal word, 1 for an idiom/phrase.',
-    '  - template: for idioms, the idiom with slots (same as lemma); otherwise empty string.',
-    'Every word index must appear in at least one entry. Do not invent indices.',
+    '  - pos: an INTEGER index into this list: ' + POS_LABELS.map((x, i) => `${i}=${x}`).join(', ') + '. Use 12 for idioms and phrasal verbs.',
+    '  - meaning: short Japanese meaning that fits THIS context (at most 30 characters).',
+    '  - form (5th item, only if inflected): Japanese label such as 過去形 / 過去分詞 / 現在進行形 / 三人称単数現在形 / 複数形 / 直説法現在・1人称単数.',
+    '  - 6th item: 1 for an idiom/phrase. 7th item: the idiom with slots (same as lemma).',
+    lang === 'ko'
+      ? 'Cover every content word.'
+      : 'SKIP entries for the most trivial function words (articles, "to", "of", "in", "on", "at", "and", "or", "but", forms of "be", "do", "have" used as auxiliaries) unless they belong to an idiom; the app has its own built-in meaning for them. Cover every other word.',
+    'Do not invent indices. Reply as compact JSON without extra spaces or line breaks.',
     lang === 'ko'
       ? '"p": for Korean ONLY: an object mapping a word index (as a string) to the split of that word into its stem and its particle/ending: [[stem, pos, meaning],[particle, "助詞", Japanese meaning]]. Include it only for words that end with a particle (은/는/이/가/을/를/에/에서/에게/의/와/과/도/로/으로/만/부터/까지 など). For the stem part, "e" still gives the lemma/meaning of the stem.'
       : '"p": always an empty object {}.',
@@ -193,17 +196,17 @@ async function readGeminiStream(res, onText) {
   return text;
 }
 
-// 「考える時間」を短くする設定（速く・安くなる）。モデルの世代で書き方が違うので、合わなければ付けずにやりなおす
-function thinkingFor(model) {
-  if (/2\.5-flash/.test(model)) return { thinkingBudget: 0 };
+// 「考える時間」を短くする設定（速く・安くなる）。モデルの世代で書き方が違うので、合わなければ、次の設定 → 付けない、の順にやりなおす
+function thinkingFor(model, level = 0) {
+  if (/2\.5-flash/.test(model)) return level === 0 ? { thinkingBudget: 0 } : null;
   const v = /^gemini-(\d+(?:\.\d+)?)-/.exec(model);
-  if (v && Number(v[1]) >= 3) return { thinkingLevel: 'low' };
+  if (v && Number(v[1]) >= 3) return [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }][level] ?? null;
   return null;
 }
 
-async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking = true, onText }) {
+async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, level = 0, onText, meta }) {
   const generationConfig = { temperature: 0, maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
-  const th = withThinking ? thinkingFor(model) : null;
+  const th = thinkingFor(model, level);
   if (th) generationConfig.thinkingConfig = th;
   const method = onText ? 'streamGenerateContent?alt=sse' : 'generateContent';
   const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${method}`, {
@@ -214,25 +217,27 @@ async function geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, w
   if (!res.ok) {
     const t = await res.text().catch(() => '');
     // 考える時間の設定が、そのモデルに合わなかったとき（400）は、設定なしで、もう一度
-    if (res.status === 400 && th) return geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, withThinking: false, onText });
+    if (res.status === 400 && th) return geminiOnce({ apiKey, model, system, user, fetchImpl, maxTokens, level: level + 1, onText, meta });
     throw new Error(res.status === 429 ? 'provider_limit' : `model_http_${res.status}:${scrub(t, apiKey)}`);
   }
   if (onText) {
     const text = await readGeminiStream(res, onText);
     if (!text) throw new Error('model_empty');
+    if (meta) meta.model = model;
     return text;
   }
   const data = await res.json();
   const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
   if (!text) throw new Error('model_empty');
+  if (meta) meta.model = model;
   return text;
 }
 
 const RETRYABLE = /^model_http_(500|502|503|504)/;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, sleep = wait, onText }) {
-  const args = { apiKey, system, user, fetchImpl, maxTokens, onText };
+export async function callGemini({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, sleep = wait, onText, meta }) {
+  const args = { apiKey, system, user, fetchImpl, maxTokens, onText, meta };
   const tried = new Set();
   // 1つのモデルを、混んでいるとき（503など）は、少し待って最大3回まで試す
   const attempt = async (m) => {
@@ -265,7 +270,7 @@ export async function callGemini({ apiKey, model, system, user, fetchImpl = fetc
   throw err;
 }
 
-export async function callModel({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000 }) {
+export async function callModel({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, meta }) {
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
@@ -278,6 +283,7 @@ export async function callModel({ apiKey, model, system, user, fetchImpl = fetch
   const data = await res.json();
   const text = (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   if (!text) throw new Error('model_empty');
+  if (meta) meta.model = model;
   return text;
 }
 
@@ -311,7 +317,7 @@ export function normalizeOutput(raw, { wordIdx, sentenceCount }) {
     if (!Array.isArray(e) || !Array.isArray(e[0])) continue;
     const idx = [...new Set(e[0].filter((n) => Number.isInteger(n) && ok.has(n)))].sort((x, y) => x - y);
     if (idx.length === 0) continue;
-    const pos = POS_LABELS.includes(e[2]) ? e[2] : 'その他';
+    const pos = Number.isInteger(e[2]) && POS_LABELS[e[2]] ? POS_LABELS[e[2]] : POS_LABELS.includes(e[2]) ? e[2] : 'その他';
     out.e.push([idx, str(e[1], 80), pos, str(e[3], 120), str(e[4], 60), e[5] === 1 ? 1 : 0, str(e[6], 80)]);
   }
   for (const [k, v] of Object.entries(raw?.p && typeof raw.p === 'object' ? raw.p : {})) {
