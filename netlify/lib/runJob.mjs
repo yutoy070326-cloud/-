@@ -39,7 +39,7 @@ export async function runJob({ jobs, jobId, created, input, env }) {
       : normalizeOutput(raw, { wordIdx: input.words.map((w) => w.i), sentenceCount: input.sentences.length });
     // AIが、一部の単語にしか意味を返さなかったとき、足りない単語だけ、もう一度頼む（足りないと、タップで簡易辞書になるため）
     if (input.mode !== 'grammar') {
-      const miss = missingWords(input.words, result.e, input.lang);
+      const miss = missingWords(input.words, result.e);
       meta.missing = miss.length;
       if (miss.length > 0) {
         try {
@@ -53,7 +53,7 @@ export async function runJob({ jobs, jobId, created, input, env }) {
           meta.repair = 'fail';
         }
       }
-      const need = neededWords(input.words, input.lang);
+      const need = neededWords(input.words);
       const covered = new Set();
       for (const e of result.e) for (const i of e[0]) covered.add(i);
       meta.cover = { n: need.filter((w) => covered.has(w.i)).length, of: need.length };

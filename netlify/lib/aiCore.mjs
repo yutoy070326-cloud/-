@@ -67,17 +67,13 @@ export async function checkAndCount(store, deviceId, { perDevice, global }, now 
   return { ok: true, remaining: Math.max(0, Math.floor(perDevice - d - weight)) };
 }
 
-// 英語の、ごく短い言葉（AIは省いてよい。アプリの内蔵辞書が意味を出す）
-export const TRIVIAL_EN = new Set(['the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'and', 'or', 'but', 'am', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'do', 'does', 'did', 'have', 'has', 'had']);
-
-// AIの答えに「意味が入っているはずなのに、入っていない単語」を探す（AIが、一部の単語にしか答えなかったときの穴）
-export function neededWords(words, lang) {
-  return lang === 'en' ? words.filter((w) => !TRIVIAL_EN.has(String(w.t).toLowerCase())) : words;
-}
-export function missingWords(words, entries, lang) {
+// AIの答えに「意味が入っているはずなのに、入っていない単語」を探す（AIが、一部の単語にしか答えなかったときの穴）。
+// to / of / in のような小さな言葉も、文法で大事な役目がある（to不定詞など）ので、省かない。
+export const neededWords = (words) => words;
+export function missingWords(words, entries) {
   const covered = new Set();
   for (const e of entries) for (const i of e[0]) covered.add(i);
-  return neededWords(words, lang).filter((w) => !covered.has(w.i));
+  return words.filter((w) => !covered.has(w.i));
 }
 
 // ---- AIへのお願い ----
@@ -106,9 +102,8 @@ export function buildPrompt({ lang, words, sentences, mode, noTr = false, fill =
     '  - meaning: short Japanese meaning that fits THIS context (at most 30 characters).',
     '  - form (5th item, only if inflected): Japanese label such as 過去形 / 過去分詞 / 現在進行形 / 三人称単数現在形 / 複数形 / 直説法現在・1人称単数.',
     '  - 6th item: 1 for an idiom/phrase. 7th item: the idiom with slots (same as lemma).',
-    lang === 'ko' || lang !== 'en' || fill
-      ? `Return an entry for EVERY one of the ${words.length} listed words (every index must be covered by some entry); do not skip any word and do not choose only the "important" ones.`
-      : `Return an entry for EVERY listed word, except these trivial English words which you may skip (the app has its own meaning for them): ${[...TRIVIAL_EN].join(', ')}. Do not skip any other word and do not choose only the "important" ones; every other index must be covered by some entry (${words.filter((w) => !TRIVIAL_EN.has(String(w.t).toLowerCase())).length} words need an entry).`,
+    `Return an entry for EVERY one of the ${words.length} listed words (every index must be covered by some entry). Do not skip any word, including small function words such as "to", "of", "in", "the", "a", "be", and do not choose only the "important" ones.`,
+    'For small function words, give the role that fits THIS context and name the grammar when it matters, e.g. "to": 不定詞のto（〜すること）/ 前置詞のto（〜へ）, "be": 受動態のbe / 進行形のbe, "of": 〜の, "that": 関係代名詞 / 接続詞. Keep it short.',
     'The meaning MUST be written in Japanese (日本語). Never write the meaning in the original language or in English.',
     'Do not invent indices. Reply as compact JSON without extra spaces or line breaks.',
     lang === 'ko'

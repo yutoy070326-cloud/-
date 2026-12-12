@@ -125,7 +125,7 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
 // 速さの工夫：短い形式・品詞の番号・小さな数え方
 {
   const pr=C.buildPrompt({lang:'en',words:[{i:0,t:'the'},{i:2,t:'cat'}],sentences:['The cat.'],mode:'analyze'});
-  ok(pr.system.includes('0=動詞')&&pr.system.includes('12=熟語')&&pr.system.includes('except these trivial English words')&&pr.system.includes('1 words need an entry'),'prompt: compact entries, integer pos, skip trivial words (non-ko)');
+  ok(pr.system.includes('0=動詞')&&pr.system.includes('12=熟語')&&pr.system.includes('Return an entry for EVERY one of the 2 listed words')&&pr.system.includes('不定詞のto')&&!pr.system.includes('may skip'),'prompt: compact entries, integer pos, skip trivial words (non-ko)');
   ok(C.buildPrompt({lang:'ko',words:[{i:0,t:'a'}],sentences:['a'],mode:'analyze'}).system.includes('Return an entry for EVERY one of the 1 listed words'),'korean prompt does not skip words');
   const n=C.normalizeOutput({tr:['x'],e:[[[2],'cat',1,'猫'],[[0],'the',99,'x']]},{wordIdx:[0,2],sentenceCount:1});
   ok(n.e.length===2&&n.e[0][2]==='名詞'&&n.e[0][3]==='猫'&&n.e[0][4]===''&&n.e[1][2]==='その他','normalize: integer pos -> label, short entries ok, bad pos -> その他');
@@ -194,8 +194,7 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
 // ---- AIが一部の単語にしか答えなかったとき、足りない単語だけ頼みなおす ----
 {
   const { runJob } = await import('./runJob.mjs');
-  ok(C.missingWords([{i:0,t:'The'},{i:2,t:'cat'},{i:4,t:'sat'}],[[[2],'cat','名詞','猫']],'en').map((w)=>w.i).join()==='4','missingWords: trivial English words (The) are not required');
-  ok(C.missingWords([{i:0,t:'el'},{i:2,t:'gato'}],[[[2],'gato','名詞','猫']],'es').map((w)=>w.i).join()==='0','missingWords: non-English languages need every word');
+  ok(C.missingWords([{i:0,t:'The'},{i:2,t:'cat'},{i:4,t:'sat'}],[[[2],'cat','名詞','猫']]).map((w)=>w.i).join()==='0,4','missingWords: small words (The) are required too');
   ok(C.buildPrompt({lang:'en',words:[{i:0,t:'I'}],sentences:['I.'],mode:'analyze'}).system.includes('MUST be written in Japanese'),'prompt: meaning must be Japanese');
   const realFetch = globalThis.fetch;
   const run = async (second) => {
@@ -211,9 +210,9 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
     return { done: store.get('j'), calls };
   };
   let r = await run(async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '{"e":[[[0],"I","代名詞","私"],[[4],"he","代名詞","彼","目的格"],[[6],"to","前置詞","〜へ"]],"p":{}}' }] }) }));
-  ok(r.calls.length === 2 && r.calls[1].system.includes('EVERY') && r.calls[1].messages[0].content.includes('0:I 4:him') && !r.calls[1].messages[0].content.includes('6:to'), 'repair: second call asks only for the missing words (I, him), not the trivial one');
-  ok(r.done.status === 'done' && r.done.result.e.length === 3 && r.done.result.e.every((e) => e[0].length === 1) && r.done.result.e.some((e) => e[0][0] === 4), 'repair: missing words are merged in; unrequested index (6) is dropped');
-  ok(r.done.meta.cover.n === 3 && r.done.meta.cover.of === 3 && r.done.meta.repaired === 2 && r.done.meta.missing === 2, 'repair: coverage 3/3 reported in meta');
+  ok(r.calls.length === 2 && r.calls[1].system.includes('EVERY') && r.calls[1].messages[0].content.includes('0:I 4:him 6:to') && !r.calls[1].messages[0].content.includes('2:took'), 'repair: second call asks only for the missing words (I, him, to), including small words');
+  ok(r.done.status === 'done' && r.done.result.e.length === 4 && r.done.result.e.every((e) => e[0].length === 1) && r.done.result.e.some((e) => e[0][0] === 6), 'repair: missing words are merged in');
+  ok(r.done.meta.cover.n === 4 && r.done.meta.cover.of === 4 && r.done.meta.repaired === 3 && r.done.meta.missing === 3, 'repair: coverage 4/4 reported in meta');
   r = await run(async () => ({ ok: false, status: 500, text: async () => 'x' }));
   ok(r.done.status === 'done' && r.done.result.e.length === 1 && r.done.meta.repair === 'fail' && r.done.meta.cover.n === 1, 'repair failure keeps the first answer (still done)');
 }
