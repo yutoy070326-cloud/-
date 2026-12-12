@@ -275,7 +275,7 @@ export async function callModel({ apiKey, model, system, user, fetchImpl = fetch
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0, system, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }), // temperature は、新しいモデルでは使えない（400になる）ので送らない
   });
   if (!res.ok) {
     const t = await res.text().catch(() => '');

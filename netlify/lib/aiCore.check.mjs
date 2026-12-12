@@ -37,6 +37,7 @@ let threw=false; try{C.parseJson('nothing')}catch{threw=true}; ok(threw,'no JSON
 let seen;
 const fake=async(url,opts)=>{seen={url,opts};return {ok:true,json:async()=>({content:[{type:'text',text:'{"tr":[],"e":[],"p":{}}'}]})}};
 const t=await C.callModel({apiKey:'sk-test',model:'m',system:'s',user:'u',fetchImpl:fake});
+ok(!('temperature' in JSON.parse(seen.opts.body)),'claude: no temperature sent (rejected by new models)');
 ok(seen.url==='https://api.anthropic.com/v1/messages'&&seen.opts.headers['x-api-key']==='sk-test'&&!seen.opts.body.includes('sk-test'),'key sent only in header, not in body');
 const bad=async()=>({ok:false,status:500,text:async()=>'server error sk-test'});
 let msg=''; try{await C.callModel({apiKey:'sk-test',model:'m',system:'s',user:'u',fetchImpl:bad})}catch(e){msg=e.message}
