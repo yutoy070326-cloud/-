@@ -366,6 +366,8 @@ export default {
  "grammar.loading": "📘 Explaining the grammar…",
  "settings.build": "App version (build time, JST)",
  "settings.ai.last": "Last analysis",
+ "settings.ai.cover": "Word meanings",
+ "settings.ai.fixed": "filled in",
  "settings.ai.words": " words",
  "settings.ai.total": "total",
  "settings.ai.slowest": "slowest part",

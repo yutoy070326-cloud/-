@@ -113,7 +113,7 @@ export default function SettingsSheet({ onClose, onChangeLang }) {
             const sec = (ms) => (ms == null ? '-' : (ms / 1000).toFixed(1));
             return (
               <p className="hint" data-testid="ai-last">
-                {t('settings.ai.last', '直前の解析')}: {last.words}{t('settings.ai.words', '語')} ／ {t('settings.ai.total', '合計')} {sec(last.totalMs)}{t('tip.sec', '秒')} ／ {t('settings.ai.slowest', '一番遅い部分')} {sec(last.slowestMs)}{t('tip.sec', '秒')} ／ {last.chunks}{t('settings.ai.parts', '分割')} ／ {last.model ?? '-'}
+                {t('settings.ai.last', '直前の解析')}: {last.words}{t('settings.ai.words', '語')} ／ {t('settings.ai.total', '合計')} {sec(last.totalMs)}{t('tip.sec', '秒')} ／ {t('settings.ai.slowest', '一番遅い部分')} {sec(last.slowestMs)}{t('tip.sec', '秒')} ／ {last.chunks}{t('settings.ai.parts', '分割')} ／ {last.model ?? '-'}{last.cover ? ` ／ ${t('settings.ai.cover', '単語の意味')} ${last.cover.n}/${last.cover.of}${last.cover.fixed ? `（${t('settings.ai.fixed', '補い')} ${last.cover.fixed}）` : ''}` : ''}
               </p>
             );
           })()}

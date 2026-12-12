@@ -67,8 +67,21 @@ export async function checkAndCount(store, deviceId, { perDevice, global }, now 
   return { ok: true, remaining: Math.max(0, Math.floor(perDevice - d - weight)) };
 }
 
+// 英語の、ごく短い言葉（AIは省いてよい。アプリの内蔵辞書が意味を出す）
+export const TRIVIAL_EN = new Set(['the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'and', 'or', 'but', 'am', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'do', 'does', 'did', 'have', 'has', 'had']);
+
+// AIの答えに「意味が入っているはずなのに、入っていない単語」を探す（AIが、一部の単語にしか答えなかったときの穴）
+export function neededWords(words, lang) {
+  return lang === 'en' ? words.filter((w) => !TRIVIAL_EN.has(String(w.t).toLowerCase())) : words;
+}
+export function missingWords(words, entries, lang) {
+  const covered = new Set();
+  for (const e of entries) for (const i of e[0]) covered.add(i);
+  return neededWords(words, lang).filter((w) => !covered.has(w.i));
+}
+
 // ---- AIへのお願い ----
-export function buildPrompt({ lang, words, sentences, mode, noTr = false }) {
+export function buildPrompt({ lang, words, sentences, mode, noTr = false, fill = false }) {
   if (mode === 'grammar') {
     const system = [
       'You are a precise language teacher writing detailed grammar explanations for a Japanese learner. You receive numbered sentences in one language.',
@@ -93,9 +106,10 @@ export function buildPrompt({ lang, words, sentences, mode, noTr = false }) {
     '  - meaning: short Japanese meaning that fits THIS context (at most 30 characters).',
     '  - form (5th item, only if inflected): Japanese label such as 過去形 / 過去分詞 / 現在進行形 / 三人称単数現在形 / 複数形 / 直説法現在・1人称単数.',
     '  - 6th item: 1 for an idiom/phrase. 7th item: the idiom with slots (same as lemma).',
-    lang === 'ko'
-      ? 'Cover every content word.'
-      : 'SKIP entries for the most trivial function words (articles, "to", "of", "in", "on", "at", "and", "or", "but", forms of "be", "do", "have" used as auxiliaries) unless they belong to an idiom; the app has its own built-in meaning for them. Cover every other word.',
+    lang === 'ko' || lang !== 'en' || fill
+      ? `Return an entry for EVERY one of the ${words.length} listed words (every index must be covered by some entry); do not skip any word and do not choose only the "important" ones.`
+      : `Return an entry for EVERY listed word, except these trivial English words which you may skip (the app has its own meaning for them): ${[...TRIVIAL_EN].join(', ')}. Do not skip any other word and do not choose only the "important" ones; every other index must be covered by some entry (${words.filter((w) => !TRIVIAL_EN.has(String(w.t).toLowerCase())).length} words need an entry).`,
+    'The meaning MUST be written in Japanese (日本語). Never write the meaning in the original language or in English.',
     'Do not invent indices. Reply as compact JSON without extra spaces or line breaks.',
     lang === 'ko'
       ? '"p": for Korean ONLY: an object mapping a word index (as a string) to the split of that word into its stem and its particle/ending: [[stem, pos, meaning],[particle, "助詞", Japanese meaning]]. Include it only for words that end with a particle (은/는/이/가/을/를/에/에서/에게/의/와/과/도/로/으로/만/부터/까지 など). For the stem part, "e" still gives the lemma/meaning of the stem.'

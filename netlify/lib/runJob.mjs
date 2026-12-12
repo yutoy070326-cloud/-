@@ -1,7 +1,7 @@
 // AIを呼んで、結果を ai-jobs に置く（バックグラウンド関数と、受付関数の「その場で実行」の両方が使う）
 // 途中経過（どこまで進んだか）も、ときどき書く。画面の「○%」はこれを読む。
 import { translateWithDeepL, deeplSupports } from './deepl.mjs';
-import { buildPrompt, callAI, pickProvider, parseJson, normalizeOutput, normalizeGrammar, estimateProgress } from './aiCore.mjs';
+import { missingWords, neededWords, buildPrompt, callAI, pickProvider, parseJson, normalizeOutput, normalizeGrammar, estimateProgress } from './aiCore.mjs';
 
 export async function runJob({ jobs, jobId, created, input, env }) {
   // 途中経過の書きこみは、順番どおりに1つずつ（あとから「できた」を書くとき、追い越されないように）
@@ -37,10 +37,31 @@ export async function runJob({ jobs, jobId, created, input, env }) {
     const result = input.mode === 'grammar'
       ? normalizeGrammar(raw, { sentenceCount: input.sentences.length })
       : normalizeOutput(raw, { wordIdx: input.words.map((w) => w.i), sentenceCount: input.sentences.length });
+    // AIが、一部の単語にしか意味を返さなかったとき、足りない単語だけ、もう一度頼む（足りないと、タップで簡易辞書になるため）
+    if (input.mode !== 'grammar') {
+      const miss = missingWords(input.words, result.e, input.lang);
+      meta.missing = miss.length;
+      if (miss.length > 0) {
+        try {
+          const p2 = buildPrompt({ ...input, words: miss, noTr: true, fill: true });
+          const t2 = await callAI(provider, { system: p2.system, user: p2.user, meta: {} });
+          const r2 = normalizeOutput(parseJson(t2), { wordIdx: miss.map((w) => w.i), sentenceCount: input.sentences.length });
+          result.e.push(...r2.e);
+          Object.assign(result.p, r2.p);
+          meta.repaired = r2.e.length;
+        } catch (e2) {
+          meta.repair = 'fail';
+        }
+      }
+      const need = neededWords(input.words, input.lang);
+      const covered = new Set();
+      for (const e of result.e) for (const i of e[0]) covered.add(i);
+      meta.cover = { n: need.filter((w) => covered.has(w.i)).length, of: need.length };
+    }
     if (deeplTr && input.mode !== 'grammar') result.tr = deeplTr.map((x) => String(x).slice(0, 600));
     await chain;
     const model = `${meta.model ?? provider.model}${deeplTr ? ' +DeepL' : meta.deepl ? ` (DeepL×:${meta.deepl})` : ''}`;
-    await jobs.setJSON(jobId, { status: 'done', created, result, meta: { model, ms: Date.now() - t0 } });
+    await jobs.setJSON(jobId, { status: 'done', created, result, meta: { model, ms: Date.now() - t0, cover: meta.cover, missing: meta.missing, repaired: meta.repaired, repair: meta.repair } });
   } catch (e) {
     await chain;
     await jobs.setJSON(jobId, { status: 'error', created, error: String(e?.message ?? e).slice(0, 120) });
