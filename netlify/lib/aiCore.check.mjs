@@ -125,7 +125,7 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
 // 速さの工夫：短い形式・品詞の番号・小さな数え方
 {
   const pr=C.buildPrompt({lang:'en',words:[{i:0,t:'the'},{i:2,t:'cat'}],sentences:['The cat.'],mode:'analyze'});
-  ok(pr.system.includes('0=動詞')&&pr.system.includes('12=熟語')&&pr.system.includes('Return an entry for EVERY one of the 2 listed words')&&pr.system.includes('不定詞のto')&&pr.system.includes('"for": 〜のために')&&pr.system.includes('from, into, about')&&!pr.system.includes('may skip'),'prompt: compact entries, integer pos, skip trivial words (non-ko)');
+  ok(pr.system.includes('0=動詞')&&pr.system.includes('12=熟語')&&pr.system.includes('Return an entry for EVERY one of the 2 listed words')&&pr.system.includes('不定詞のto')&&pr.system.includes('GRAMMAR UNITS')&&pr.system.includes('"was written" -> lemma "be written"')&&pr.system.includes('"for": 〜のために')&&pr.system.includes('from, into, about')&&!pr.system.includes('may skip'),'prompt: compact entries, integer pos, skip trivial words (non-ko)');
   ok(C.buildPrompt({lang:'ko',words:[{i:0,t:'a'}],sentences:['a'],mode:'analyze'}).system.includes('Return an entry for EVERY one of the 1 listed words'),'korean prompt does not skip words');
   const n=C.normalizeOutput({tr:['x'],e:[[[2],'cat',1,'猫'],[[0],'the',99,'x']]},{wordIdx:[0,2],sentenceCount:1});
   ok(n.e.length===2&&n.e[0][2]==='名詞'&&n.e[0][3]==='猫'&&n.e[0][4]===''&&n.e[1][2]==='その他','normalize: integer pos -> label, short entries ok, bad pos -> その他');
