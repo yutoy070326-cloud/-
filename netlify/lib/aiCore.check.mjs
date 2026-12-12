@@ -138,4 +138,55 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   ok(a1.ok&&a2.ok&&a3.ok&&a4.ok&&!a5.ok,'weighted count: continuation chunks cost 0.25 each: '+[a1,a2,a3,a4,a5].map(x=>x.ok).join(','));
   ok(C.validateInput({lang:'en',deviceId:'abcdef123456',words:[{i:0,t:'a'}],sentences:['a'],cont:true}).value.cont===true,'cont flag passes validation');
 }
+
+// ---- DeepL（文の翻訳）＋ AI（単語・熟語）----
+{
+  const D = await import('./deepl.mjs');
+  const { runJob } = await import('./runJob.mjs');
+  ok(C.pickProvider({ AI_PROVIDER: 'claude', ANTHROPIC_API_KEY: 'k' })?.name === 'anthropic', 'AI_PROVIDER=claude is accepted as anthropic');
+  ok(D.deeplHost('abc:fx') === 'https://api-free.deepl.com' && D.deeplHost('abc') === 'https://api.deepl.com', 'free key (:fx) uses the free endpoint');
+  ok(D.deeplSupports('en') && D.deeplSupports('ko') && !D.deeplSupports('ja') && !D.deeplSupports('th'), 'supported languages');
+  // 85文 → 3回に分けて送る。鍵はヘッダーだけ
+  const reqs = [];
+  const okFetch = async (url, o) => { const b = JSON.parse(o.body); reqs.push({ url, o, b }); return { ok: true, status: 200, json: async () => ({ translations: b.text.map((x) => ({ text: '訳:' + x })) }) }; };
+  const sents = Array.from({ length: 85 }, (_, i) => 's' + i);
+  const tr = await D.translateWithDeepL({ apiKey: 'dk:fx', lang: 'en', sentences: sents, fetchImpl: okFetch });
+  ok(tr.length === 85 && tr[84] === '訳:s84' && reqs.length === 3, 'deepl: 85 sentences in 3 batches, order kept');
+  ok(reqs[0].b.source_lang === 'EN' && reqs[0].b.target_lang === 'JA' && reqs[0].o.headers.authorization === 'DeepL-Auth-Key dk:fx' && !reqs[0].o.body.includes('dk:fx'), 'deepl: languages + key only in header');
+  let code = ''; try { await D.translateWithDeepL({ apiKey: 'dk:fx', lang: 'en', sentences: ['a'], fetchImpl: async () => ({ ok: false, status: 456 }) }); } catch (e) { code = e.message; }
+  ok(code === 'deepl_http_456', 'deepl: quota exceeded -> deepl_http_456');
+  code = ''; try { await D.translateWithDeepL({ apiKey: 'dk:fx', lang: 'en', sentences: ['a', 'b'], fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ translations: [{ text: 'x' }] }) }) }); } catch (e) { code = e.message; }
+  ok(code === 'deepl_count', 'deepl: wrong count -> error (falls back to AI)');
+
+  // runJob の通し（globalThis.fetch を差しかえ）
+  const realFetch = globalThis.fetch;
+  const run = async (env, { deeplStatus = 200, lang = 'en' } = {}) => {
+    const seenAI = []; let deeplCalls = 0;
+    globalThis.fetch = async (url, o) => {
+      if (String(url).includes('deepl.com')) {
+        deeplCalls++;
+        if (deeplStatus !== 200) return { ok: false, status: deeplStatus };
+        const b = JSON.parse(o.body);
+        return { ok: true, status: 200, json: async () => ({ translations: b.text.map((x) => ({ text: '【DeepL】' + x })) }) };
+      }
+      const b = JSON.parse(o.body); seenAI.push(b);
+      return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '{"tr":["AI訳1","AI訳2"],"e":[[[2],"take","動詞","連れて行く"]],"p":{}}' }] }) };
+    };
+    const store = new Map(); const jobs = { async setJSON(k, v) { store.set(k, v); } };
+    const input = { lang, mode: 'analyze', words: [{ i: 0, t: 'I' }, { i: 2, t: 'took' }], sentences: ['I took it.', 'Fine.'] };
+    try { await runJob({ jobs, jobId: 'j', created: 1, input, env }); } finally { globalThis.fetch = realFetch; }
+    return { done: store.get('j'), seenAI, deeplCalls };
+  };
+  const base = { ANTHROPIC_API_KEY: 'ak', AI_PROVIDER: 'claude' };
+  let r = await run({ ...base, DEEPL_API_KEY: 'dk:fx' });
+  ok(r.done.status === 'done' && r.done.result.tr[0] === '【DeepL】I took it.' && r.done.result.e.length === 1, 'runJob: translations come from DeepL, words from AI');
+  ok(!r.seenAI[0].system.includes('"tr":[...]') && r.seenAI[0].system.includes('Do NOT translate'), 'runJob: AI is told not to translate (shorter answer)');
+  ok(r.done.meta.model.includes('+DeepL'), 'runJob: model label shows +DeepL');
+  r = await run({ ...base, DEEPL_API_KEY: 'dk:fx' }, { deeplStatus: 456 });
+  ok(r.done.result.tr[0] === 'AI訳1' && r.seenAI[0].system.includes('"tr":[...]') && r.done.meta.model.includes('deepl_http_456'), 'runJob: DeepL quota out -> AI translates as before');
+  r = await run(base);
+  ok(r.deeplCalls === 0 && r.done.result.tr[0] === 'AI訳1', 'runJob: no DeepL key -> unchanged behavior');
+  r = await run({ ...base, DEEPL_API_KEY: 'dk:fx' }, { lang: 'ja' });
+  ok(r.deeplCalls === 0, 'runJob: unsupported language skips DeepL');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

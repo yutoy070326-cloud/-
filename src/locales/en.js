@@ -376,5 +376,5 @@ export default {
  "tip.approx": "about ",
  "tip.skip": "Continue without waiting (simple dictionary)",
  "tip.failed": "The AI analysis was not available, so the simple dictionary will be used.",
- "settings.ai.copyright": "About copyright: the text you register is sent to the AI company (Google / Anthropic). Use books, lyrics and other copyrighted works only for your own study, a short part at a time, and do not share or publish them. Turn off \"Use AI\" above if you do not want a text sent."
+ "settings.ai.copyright": "About copyright: the text you register is sent to the AI company (Google / Anthropic) and the translation service (DeepL). Use books, lyrics and other copyrighted works only for your own study, a short part at a time, and do not share or publish them. Turn off \"Use AI\" above if you do not want a text sent."
 };
