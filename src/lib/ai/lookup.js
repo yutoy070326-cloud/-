@@ -26,7 +26,7 @@ export function makeAI(analysis, tokens, lang) {
   // 本文と合っている結果だけを使う（本文のトークンと、保存した表記が同じか確かめる）
   const entries = [];
   for (const e of analysis?.entries ?? []) {
-    if (tokens[e.a] && tokens[e.b] && tokens.slice(e.a, e.b + 1).map((t) => t.text).join('') === e.x) entries.push(e);
+    if (e.m && String(e.m).trim() && tokens[e.a] && tokens[e.b] && tokens.slice(e.a, e.b + 1).map((t) => t.text).join('') === e.x) entries.push(e);
   }
   // 1つの単語を含む結果が複数あるときは、いちばん長い（イディオム）を優先
   const best = new Map();

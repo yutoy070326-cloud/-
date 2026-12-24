@@ -102,6 +102,7 @@ export function buildPrompt({ lang, words, sentences, mode, noTr = false, fill =
     '  - meaning: short Japanese meaning that fits THIS context (at most 30 characters).',
     '  - form (5th item, only if inflected): Japanese label such as 過去形 / 過去分詞 / 現在進行形 / 三人称単数現在形 / 複数形 / 直説法現在・1人称単数.',
     '  - 6th item: 1 for an idiom/phrase. 7th item: the idiom with slots (same as lemma).',
+    'ENTRY EXAMPLES (the 4th item is ALWAYS the non-empty Japanese meaning): [[2],"want",0,"〜を欲する","三人称単数現在形"]  [[3],"to",13,"〜すること（不定詞のto）"]  [[6],"to",5,"〜へ（前置詞のto）"]  [[9],"of",5,"〜の"]  [[2,3],"want to",12,"〜したい","to不定詞",1,"want to"]. Never leave the meaning empty and never put the meaning in another position.',
     'GRAMMAR UNITS: when several words only make sense together as one grammatical form, make ONE entry for the whole unit (list all its indices, pos 12, 6th item 1, 7th item = the pattern, 5th item = the grammar name in Japanese). Examples: "wants to" -> lemma "want to", form "to不定詞", meaning "〜したい"; "was written" -> lemma "be written", form "受動態", meaning "書かれた"; "is going" -> "be going", form "現在進行形"; "has been" -> form "現在完了"; "did not go" -> form "過去形の否定"; "can go" / "will go" -> form "助動詞＋原形"; "going to", "used to", "have to", "ought to". Include the auxiliary, the "to" marker and the participle/verb that belong to the form; do not include the subject or other words. Apply the same idea to other languages (e.g. Spanish "he comido", "voy a comer"; Korean "-고 있다", "-아/어야 하다").',
     `Return an entry for EVERY one of the ${words.length} listed words (every index must be covered by some entry). Do not skip any word, including small function words such as "to", "of", "in", "the", "a", "be", and do not choose only the "important" ones.`,
     'For small function words (prepositions, conjunctions, auxiliaries, articles, pronouns), give the role that fits THIS context and name the grammar when it matters. Examples: "to": 不定詞のto（〜すること）/ 前置詞のto（〜へ）; "be": 受動態のbe / 進行形のbe; "of": 〜の; "that": 関係代名詞 / 接続詞; "for": 〜のために / 〜の間 / 〜にとって; "by": 受動態の動作主（〜によって）/ 手段 / 〜までに; "with": 〜と一緒に / 〜を使って; "in/on/at": 場所・時間（〜に・〜で）; "as": 〜として / 〜のとき; "than": 比較の〜より. Apply the same idea to every other small word (from, into, about, if, because, while, would, can ...). Keep it short.',
@@ -319,8 +320,10 @@ export function normalizeGrammar(raw, { sentenceCount }) {
   return out;
 }
 
+const HAS_JA = /[\u3040-\u30ff\u3400-\u9fff]/; // ひらがな・カタカナ・漢字
+
 export function normalizeOutput(raw, { wordIdx, sentenceCount }) {
-  const out = { tr: [], e: [], p: {} };
+  const out = { tr: [], e: [], p: {}, dropped: 0 };
   const tr = Array.isArray(raw?.tr) ? raw.tr : [];
   for (let k = 0; k < sentenceCount; k++) out.tr.push(str(tr[k], 600));
   const ok = new Set(wordIdx);
@@ -329,7 +332,10 @@ export function normalizeOutput(raw, { wordIdx, sentenceCount }) {
     const idx = [...new Set(e[0].filter((n) => Number.isInteger(n) && ok.has(n)))].sort((x, y) => x - y);
     if (idx.length === 0) continue;
     const pos = Number.isInteger(e[2]) && POS_LABELS[e[2]] ? POS_LABELS[e[2]] : POS_LABELS.includes(e[2]) ? e[2] : 'その他';
-    out.e.push([idx, str(e[1], 80), pos, str(e[3], 120), str(e[4], 60), e[5] === 1 ? 1 : 0, str(e[6], 80)]);
+    const meaning = str(e[3], 120).trim();
+    // 意味が空・日本語でない答えは使わない（簡易辞書の意味を上書きして、「意味が出ない」になるため）。あとで、足りない単語として頼みなおす
+    if (!HAS_JA.test(meaning)) { out.dropped++; continue; }
+    out.e.push([idx, str(e[1], 80), pos, meaning, str(e[4], 60), e[5] === 1 ? 1 : 0, str(e[6], 80)]);
   }
   for (const [k, v] of Object.entries(raw?.p && typeof raw.p === 'object' ? raw.p : {})) {
     const i = Number(k);

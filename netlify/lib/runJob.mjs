@@ -39,6 +39,7 @@ export async function runJob({ jobs, jobId, created, input, env }) {
       : normalizeOutput(raw, { wordIdx: input.words.map((w) => w.i), sentenceCount: input.sentences.length });
     // AIが、一部の単語にしか意味を返さなかったとき、足りない単語だけ、もう一度頼む（足りないと、タップで簡易辞書になるため）
     if (input.mode !== 'grammar') {
+      meta.dropped = result.dropped ?? 0;
       const miss = missingWords(input.words, result.e);
       meta.missing = miss.length;
       if (miss.length > 0) {
@@ -47,6 +48,7 @@ export async function runJob({ jobs, jobId, created, input, env }) {
           const t2 = await callAI(provider, { system: p2.system, user: p2.user, meta: {} });
           const r2 = normalizeOutput(parseJson(t2), { wordIdx: miss.map((w) => w.i), sentenceCount: input.sentences.length });
           result.e.push(...r2.e);
+          meta.dropped += r2.dropped ?? 0;
           Object.assign(result.p, r2.p);
           meta.repaired = r2.e.length;
         } catch (e2) {
@@ -58,10 +60,11 @@ export async function runJob({ jobs, jobId, created, input, env }) {
       for (const e of result.e) for (const i of e[0]) covered.add(i);
       meta.cover = { n: need.filter((w) => covered.has(w.i)).length, of: need.length };
     }
+    delete result.dropped;
     if (deeplTr && input.mode !== 'grammar') result.tr = deeplTr.map((x) => String(x).slice(0, 600));
     await chain;
     const model = `${meta.model ?? provider.model}${deeplTr ? ' +DeepL' : meta.deepl ? ` (DeepL×:${meta.deepl})` : ''}`;
-    await jobs.setJSON(jobId, { status: 'done', created, result, meta: { model, ms: Date.now() - t0, cover: meta.cover, missing: meta.missing, repaired: meta.repaired, repair: meta.repair } });
+    await jobs.setJSON(jobId, { status: 'done', created, result, meta: { model, ms: Date.now() - t0, cover: meta.cover, missing: meta.missing, dropped: meta.dropped, repaired: meta.repaired, repair: meta.repair } });
   } catch (e) {
     await chain;
     await jobs.setJSON(jobId, { status: 'error', created, error: String(e?.message ?? e).slice(0, 120) });

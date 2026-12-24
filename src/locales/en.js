@@ -368,6 +368,8 @@ export default {
  "settings.ai.last": "Last analysis",
  "settings.ai.cover": "Word meanings",
  "settings.ai.fixed": "filled in",
+ "settings.ai.dropped": "invalid",
+ "settings.ai.sample": "Small-word examples",
  "settings.ai.words": " words",
  "settings.ai.total": "total",
  "settings.ai.slowest": "slowest part",

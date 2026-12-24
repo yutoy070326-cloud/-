@@ -202,7 +202,7 @@ export function ensureAnalysis({ materialId, text, lang }) {
     // 直前の解析にかかった時間などを、設定画面で見られるように残す（どこが遅いか調べるため）
     try {
       const slow = Math.max(...outs.map((r) => r.meta?.ms ?? 0));
-      localStorage.setItem(LAST_KEY, JSON.stringify({ at: Date.now(), words: prep.words.length, chunks: chunks.length, totalMs: Date.now() - t0, slowestMs: slow || null, model: outs.find((r) => r.meta?.model)?.meta.model ?? null, cover: outs.some((r) => r.meta?.cover) ? { n: outs.reduce((a, r) => a + (r.meta?.cover?.n ?? 0), 0), of: outs.reduce((a, r) => a + (r.meta?.cover?.of ?? 0), 0), fixed: outs.reduce((a, r) => a + (r.meta?.repaired ?? 0), 0) } : null }));
+      localStorage.setItem(LAST_KEY, JSON.stringify({ at: Date.now(), words: prep.words.length, chunks: chunks.length, totalMs: Date.now() - t0, slowestMs: slow || null, model: outs.find((r) => r.meta?.model)?.meta.model ?? null, cover: outs.some((r) => r.meta?.cover) ? { n: outs.reduce((a, r) => a + (r.meta?.cover?.n ?? 0), 0), of: outs.reduce((a, r) => a + (r.meta?.cover?.of ?? 0), 0), fixed: outs.reduce((a, r) => a + (r.meta?.repaired ?? 0), 0), dropped: outs.reduce((a, r) => a + (r.meta?.dropped ?? 0), 0) } : null, sample: acc.entries.filter((x) => /^(to|of|in|by|for)$/i.test(x.x)).slice(0, 4).map((x) => `${x.x}=${x.m}`) }));
     } catch { /* 無視 */ }
     saveAnalysis(materialId, acc);
     setTimeout(() => setProgress(materialId, null), 1500);

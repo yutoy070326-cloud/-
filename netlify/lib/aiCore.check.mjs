@@ -127,7 +127,7 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   const pr=C.buildPrompt({lang:'en',words:[{i:0,t:'the'},{i:2,t:'cat'}],sentences:['The cat.'],mode:'analyze'});
   ok(pr.system.includes('0=動詞')&&pr.system.includes('12=熟語')&&pr.system.includes('Return an entry for EVERY one of the 2 listed words')&&pr.system.includes('不定詞のto')&&pr.system.includes('GRAMMAR UNITS')&&pr.system.includes('"was written" -> lemma "be written"')&&pr.system.includes('"for": 〜のために')&&pr.system.includes('from, into, about')&&!pr.system.includes('may skip'),'prompt: compact entries, integer pos, skip trivial words (non-ko)');
   ok(C.buildPrompt({lang:'ko',words:[{i:0,t:'a'}],sentences:['a'],mode:'analyze'}).system.includes('Return an entry for EVERY one of the 1 listed words'),'korean prompt does not skip words');
-  const n=C.normalizeOutput({tr:['x'],e:[[[2],'cat',1,'猫'],[[0],'the',99,'x']]},{wordIdx:[0,2],sentenceCount:1});
+  const n=C.normalizeOutput({tr:['x'],e:[[[2],'cat',1,'猫'],[[0],'the',99,'その']]},{wordIdx:[0,2],sentenceCount:1});
   ok(n.e.length===2&&n.e[0][2]==='名詞'&&n.e[0][3]==='猫'&&n.e[0][4]===''&&n.e[1][2]==='その他','normalize: integer pos -> label, short entries ok, bad pos -> その他');
   const mem2=new Map(); const st={async get(k){return mem2.get(k)??null},async setJSON(k,v){mem2.set(k,v)}};
   const lim2={perDevice:2,global:10};
@@ -215,5 +215,28 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   ok(r.done.meta.cover.n === 4 && r.done.meta.cover.of === 4 && r.done.meta.repaired === 3 && r.done.meta.missing === 3, 'repair: coverage 4/4 reported in meta');
   r = await run(async () => ({ ok: false, status: 500, text: async () => 'x' }));
   ok(r.done.status === 'done' && r.done.result.e.length === 1 && r.done.meta.repair === 'fail' && r.done.meta.cover.n === 1, 'repair failure keeps the first answer (still done)');
+}
+
+// ---- 意味が空・日本語でない答えは捨てて、足りない単語として頼みなおす ----
+{
+  const { runJob } = await import('./runJob.mjs');
+  const n = C.normalizeOutput({ e: [[[0], 'to', 5, ''], [[2], 'of', 5, 'in, of, from'], [[4], 'go', 0, '行く'], [[6], 'by', 5, '〜によって']] }, { wordIdx: [0, 2, 4, 6], sentenceCount: 1 });
+  ok(n.e.length === 2 && n.dropped === 2 && n.e[0][3] === '行く', 'normalize: empty / non-Japanese meanings are dropped and counted');
+  ok(C.buildPrompt({ lang: 'en', words: [{ i: 0, t: 'to' }], sentences: ['to.'], mode: 'analyze' }).system.includes('ENTRY EXAMPLES'), 'prompt: concrete entry examples with the meaning in the 4th position');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    const text = calls === 1
+      ? '{"tr":["訳"],"e":[[[0],"I",4,"私は"],[[2],"took",0,"連れて行った","過去形"],[[4],"him",4,""],[[6],"to",5,"to"]],"p":{}}'
+      : '{"e":[[[4],"he",4,"彼を","目的格"],[[6],"to",5,"〜へ（前置詞のto）"]],"p":{}}';
+    return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text }] }) };
+  };
+  const store = new Map(); const jobs = { async setJSON(k, v) { store.set(k, v); } };
+  const input = { lang: 'en', mode: 'analyze', words: [{ i: 0, t: 'I' }, { i: 2, t: 'took' }, { i: 4, t: 'him' }, { i: 6, t: 'to' }], sentences: ['I took him to school.'] };
+  try { await runJob({ jobs, jobId: 'j', created: 1, input, env: { ANTHROPIC_API_KEY: 'k', AI_PROVIDER: 'claude' } }); } finally { globalThis.fetch = realFetch; }
+  const d = store.get('j');
+  ok(d.status === 'done' && calls === 2 && d.result.e.length === 4 && d.result.e.every((e) => /[\u3040-\u30ff\u3400-\u9fff]/.test(e[3])), 'runJob: invalid answers are re-asked and replaced with Japanese meanings');
+  ok(d.meta.dropped === 2 && d.meta.cover.n === 4 && d.meta.cover.of === 4 && !('dropped' in d.result), 'runJob: dropped count in meta, not in result');
 }
 console.log(fails?`${fails} FAILED`:'ALL PASSED');
