@@ -599,6 +599,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ftag.prog { --c: #5fd6c8; }
 .ftag.third { --c: #b794ff; }
 .ftag.plural { --c: #ff9ec2; }
+.ftag.gm { --c: #9cc9ff; } /* 男性：青 */
+.ftag.gf { --c: #ffb3d1; } /* 女性：ピンク */
+.ftag.gn { --c: #b8e6a8; } /* 中性：緑 */
+.ftag.case { --c: #ffe08a; } /* 格：黄 */
+.ftag.anim { --c: #e8c9ff; } /* 活動体：薄紫 */
+.ftag.perf { --c: #8fe3b0; } /* 完了体 */
+.ftag.imperf { --c: #ffc89a; } /* 不完了体 */
 .ftag.tense { --c: #8ab4ff; }
 .ftag.p0, .rdot.p0 { --c: #ff8f8f; } /* 1人称単数：赤 */
 .ftag.p1, .rdot.p1 { --c: #7fe0a0; } /* 2人称単数：緑 */

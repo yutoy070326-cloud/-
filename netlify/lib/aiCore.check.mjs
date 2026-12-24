@@ -257,4 +257,13 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   await C.callModel({ apiKey: 'k', model: 'claude-haiku-5-5', system: 's', user: 'u', fetchImpl: flaky });
   ok(bodies.length === 2 && !('thinking' in bodies[1]), 'claude: retries without thinking param when it is rejected');
 }
+
+// ---- ロシア語：原形（名詞は単数主格・形容詞は男性単数主格）と、決まった言葉の語形ラベル ----
+{
+  const ru = C.buildPrompt({ lang: 'ru', words: [{ i: 0, t: 'Антона' }], sentences: ['Я видела Антона.'], mode: 'analyze' }).system;
+  const en = C.buildPrompt({ lang: 'en', words: [{ i: 0, t: 'the' }], sentences: ['the.'], mode: 'analyze' }).system;
+  ok(ru.includes('RUSSIAN FORM LABELS') && ru.includes('活動体') && ru.includes('造格') && ru.includes('不完了体') && ru.includes('（対：'), 'prompt(ru): gender / animacy / case / aspect labels and the aspect partner');
+  ok(!en.includes('RUSSIAN FORM LABELS'), 'prompt(en): no Russian block (keeps other languages short and fast)');
+  ok(ru.includes('nominative singular') && ru.includes('masculine nominative singular'), 'prompt: lemma rule covers nouns and adjectives');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

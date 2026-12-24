@@ -16,6 +16,7 @@
 - 設定の「データのリセット」（`src/lib/reset.js`）は学習データ系のキーだけを消す（設定・使い方の既読は残す）。学習データ用の新しい localStorage キーを足したら `LEARNING_KEYS` にも足すこと
 - ボタン配置の実験（`src/lib/uxExperiment.js`）は終了：戻る・保存ボタンは画面上部のものだけ（下の「戻る」「保存」は出さない）。戻るボタンは `back-btn` クラスを付け、画面は `useBackHandler` で戻る動きを渡す。読む画面の本文の下には、最後の文までスクロールできるよう広い余白（`.reader .content`）を入れてある
 - AIの辞書・翻訳（`src/lib/ai/` と `netlify/`）：文章を登録したとき1回だけ、Netlifyの関数経由でClaudeに「全文の翻訳＋単語・イディオムの意味」を頼み、`lingo-reader:analysis:v1` に保存（バックアップ対象外・リセットで消える）。タップは保存結果から表示（`makeAI`）。AIは Gemini（無料枠）か Claude を環境変数で切り替え（`GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `AI_PROVIDER` / `AI_MODEL`、あいことばは `APP_PASSCODE`）。鍵は Netlify の環境変数のみ。回数制限・上限時は簡易辞書にフォールバック。手順は `AI_SETUP.md`。サーバー側の確認は `npm run check:ai`
+- 語形ラベル（AIの5番目の項目）：ロシア語は `RICH_FORM`（`netlify/lib/aiCore.mjs`）で、性・活動体・格・数・体・時制を決まった言葉で出させ、画面は `formTags`（`src/lib/ai/lookup.js`）で色分けする。言語を足すときは `RICH_FORM` に足す。原形は全品詞で辞書の見出し語（名詞=単数主格、形容詞=男性単数主格）。次の予定は、活用表・格変化表を、押したときにAIから取って端末に保存すること（動詞→名詞・形容詞の順。表の画面は `ConjTable` のタブを使い回す）
 - 画面ごとの使い方は `src/lib/tutorials.js`（初回は必ず表示、`lingo-reader-tutorial-seen:v1`）
 - 復習ロジックは `src/lib/srs.js` に集約（間隔 20分/1時間/1日/1週間/1か月、step5 で習得）
 - 辞書・翻訳・AI物語は現状モック（`dictionary.js` `translate.js` `storyAI.js`）。実APIに差し替える場合も関数の形を維持

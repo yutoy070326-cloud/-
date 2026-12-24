@@ -12,6 +12,14 @@ export function formTags(form) {
     const person = PERSON_TONES.find(([k]) => label.includes(k));
     let tone = 'tense';
     if (person) tone = person[1];
+    else if (/^不完了体/.test(label)) tone = 'imperf'; // ロシア語の動詞：体（「不完了体」は「完了体」を含むので、先に見る）
+    else if (/^完了体/.test(label)) tone = 'perf';
+    else if (/格$/.test(label)) tone = 'case'; // 主格・生格・与格・対格・造格・前置格
+    else if (/活動体/.test(label)) tone = 'anim';
+    else if (/^(単数|複数)$/.test(label)) tone = /複数/.test(label) ? 'plural' : 'base'; // 数
+    else if (/^男性/.test(label)) tone = 'gm'; // 男性名詞・男性形・男性（過去形の性）
+    else if (/^女性/.test(label)) tone = 'gf';
+    else if (/^中性/.test(label)) tone = 'gn';
     else if (/原形|不定詞|辞書形/.test(label)) tone = 'base';
     else if (/進行|現在分詞/.test(label)) tone = 'prog';
     else if (/過去分詞/.test(label)) tone = 'pp';

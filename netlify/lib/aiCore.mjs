@@ -2,6 +2,17 @@
 // Netlify の関数（netlify/functions/*）から使う。ここにある処理は、ブラウザには届かない（鍵が漏れない）。
 import crypto from 'node:crypto';
 
+// 格・性・体などで語形が変わる言語は、「何形か」のラベルを、決まった言葉で出させる（画面の色分けと、あとで作る活用表の元になる）
+export const RICH_FORM = {
+  ru: [
+    'RUSSIAN FORM LABELS: for EVERY noun, adjective, pronoun, possessive, demonstrative, participle, numeral and verb, give the 5th item (form), EVEN when the word is in its dictionary form. Join labels with "・" in this order and use ONLY these Japanese words:',
+    '  - noun: gender (男性名詞/女性名詞/中性名詞) ・ 活動体 (only for people and animals) ・ case (主格/生格/与格/対格/造格/前置格) ・ number (単数/複数). Example: "男性名詞・活動体・対格・単数".',
+    '  - adjective / possessive / demonstrative / participle: form (男性形/女性形/中性形/複数形) ・ case. Example: "女性形・造格".',
+    '  - verb: aspect (完了体/不完了体) ・ tense (不定形/現在形/未来形/過去形/命令形) ・ for 過去形 add 男性/女性/中性/複数; for 現在形 and 未来形 add 1人称単数/2人称単数/3人称単数/1人称複数/2人称複数/3人称複数. Examples: "完了体・過去形・女性", "不完了体・現在形・3人称単数".',
+    '  For a Russian verb, end the meaning with （対：<the other-aspect verb in the infinitive>）, e.g. "買った（対：покупать）".',
+  ].join('\n'),
+};
+
 export const LANG_NAMES = {
   en: 'English', es: 'Spanish', fr: 'French', de: 'German', zh: 'Chinese', ko: 'Korean', ja: 'Japanese',
   ru: 'Russian', ar: 'Arabic', id: 'Indonesian', tl: 'Tagalog', th: 'Thai',
@@ -97,7 +108,7 @@ export function buildPrompt({ lang, words, sentences, mode, noTr = false, fill =
     '"e": entries for the words. Each entry is an array; keep it SHORT (the reply must be fast to write):',
     '  [indices, lemma, pos, meaning] for a normal word, in its normal form. Add a 5th item form ONLY when the word is inflected. Add 6th item 1 and 7th item template ONLY for an idiom/phrase.',
     '  - indices: array of word indices that form the entry. For a single word, one index. For an idiom / phrasal verb / fixed expression, list ALL word indices that belong to it, including a slot word inside it (e.g. "took him to" for the idiom "take 人 to" -> the indices of took, him, to). Indices may be non-adjacent.',
-    '  - lemma: dictionary form. For verbs ALWAYS give the base form (infinitive). For an idiom give the idiom in base form, with slots written like "take 人 to".',
+    '  - lemma: dictionary headword, ALWAYS the base form even when the word in the text is inflected. Verbs: infinitive. Nouns and pronouns: nominative singular. Adjectives, possessives, demonstratives, participles and ordinal numbers: masculine nominative singular. For an idiom give the idiom in base form, with slots written like "take 人 to".',
     '  - pos: an INTEGER index into this list: ' + POS_LABELS.map((x, i) => `${i}=${x}`).join(', ') + '. Use 12 for idioms and phrasal verbs.',
     '  - meaning: short Japanese meaning that fits THIS context (at most 30 characters).',
     '  - form (5th item, only if inflected): Japanese label such as 過去形 / 過去分詞 / 現在進行形 / 三人称単数現在形 / 複数形 / 直説法現在・1人称単数.',
@@ -107,6 +118,7 @@ export function buildPrompt({ lang, words, sentences, mode, noTr = false, fill =
     `Return an entry for EVERY one of the ${words.length} listed words (every index must be covered by some entry). Do not skip any word, including small function words such as "to", "of", "in", "the", "a", "be", and do not choose only the "important" ones.`,
     'For small function words (prepositions, conjunctions, auxiliaries, articles, pronouns), give the role that fits THIS context and name the grammar when it matters. Examples: "to": 不定詞のto（〜すること）/ 前置詞のto（〜へ）; "be": 受動態のbe / 進行形のbe; "of": 〜の; "that": 関係代名詞 / 接続詞; "for": 〜のために / 〜の間 / 〜にとって; "by": 受動態の動作主（〜によって）/ 手段 / 〜までに; "with": 〜と一緒に / 〜を使って; "in/on/at": 場所・時間（〜に・〜で）; "as": 〜として / 〜のとき; "than": 比較の〜より. Apply the same idea to every other small word (from, into, about, if, because, while, would, can ...). Keep it short.',
     'The meaning MUST be written in Japanese (日本語). Never write the meaning in the original language or in English.',
+    ...(RICH_FORM[lang] ? [RICH_FORM[lang]] : []),
     'Do not invent indices. Reply as compact JSON without extra spaces or line breaks.',
     lang === 'ko'
       ? '"p": for Korean ONLY: an object mapping a word index (as a string) to the split of that word into its stem and its particle/ending: [[stem, pos, meaning],[particle, "助詞", Japanese meaning]]. Include it only for words that end with a particle (은/는/이/가/을/를/에/에서/에게/의/와/과/도/로/으로/만/부터/까지 など). For the stem part, "e" still gives the lemma/meaning of the stem.'
