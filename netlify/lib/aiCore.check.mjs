@@ -239,4 +239,22 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   ok(d.status === 'done' && calls === 2 && d.result.e.length === 4 && d.result.e.every((e) => /[\u3040-\u30ff\u3400-\u9fff]/.test(e[3])), 'runJob: invalid answers are re-asked and replaced with Japanese meanings');
   ok(d.meta.dropped === 2 && d.meta.cover.n === 4 && d.meta.cover.of === 4 && !('dropped' in d.result), 'runJob: dropped count in meta, not in result');
 }
+
+// ---- Haiku 5.x は「考える処理」をオフにして送る（出力トークンを減らす）／受け付けないときは付けずに再送 ----
+{
+  const bodies = [];
+  const mk = (status, text) => async (url, init) => { bodies.push(JSON.parse(init.body)); return { ok: status === 200, status, clone() { return this; }, text: async () => text, json: async () => ({ content: [{ type: 'text', text: '{"ok":1}' }], usage: { input_tokens: 10, output_tokens: 5 } }) }; };
+  const meta = {};
+  await C.callModel({ apiKey: 'k', model: 'claude-haiku-5-5', system: 's', user: 'u', fetchImpl: mk(200, ''), meta });
+  ok(bodies[0].thinking?.type === 'disabled' && !('temperature' in bodies[0]), 'claude haiku 5: thinking disabled, no temperature');
+  ok(meta.tin === 10 && meta.tout === 5, 'claude: token usage recorded in meta');
+  bodies.length = 0;
+  await C.callModel({ apiKey: 'k', model: 'claude-sonnet-5-6', system: 's', user: 'u', fetchImpl: mk(200, '') });
+  ok(!('thinking' in bodies[0]), 'claude other models: thinking untouched');
+  bodies.length = 0;
+  let n = 0;
+  const flaky = async (url, init) => { bodies.push(JSON.parse(init.body)); n++; const bad = n === 1; return { ok: !bad, status: bad ? 400 : 200, clone() { return this; }, text: async () => (bad ? 'thinking: disabled not supported' : ''), json: async () => ({ content: [{ type: 'text', text: '{}' }] }) }; };
+  await C.callModel({ apiKey: 'k', model: 'claude-haiku-5-5', system: 's', user: 'u', fetchImpl: flaky });
+  ok(bodies.length === 2 && !('thinking' in bodies[1]), 'claude: retries without thinking param when it is rejected');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

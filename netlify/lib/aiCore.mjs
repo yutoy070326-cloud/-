@@ -282,12 +282,21 @@ export async function callGemini({ apiKey, model, system, user, fetchImpl = fetc
   throw err;
 }
 
+// Haiku 5.x は、何も送らないと「考える処理」が自動でオンになり、その分が出力としてお金がかかる。辞書づくりには要らないので、オフにして送る
+export const thinkingOffFor = (model) => /^claude-haiku-5/.test(String(model || ''));
+
 export async function callModel({ apiKey, model, system, user, fetchImpl = fetch, maxTokens = 16000, meta }) {
-  const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
+  const base = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }; // temperature は、新しいモデルでは使えない（400になる）ので送らない
+  const send = (body) => fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }), // temperature は、新しいモデルでは使えない（400になる）ので送らない
+    body: JSON.stringify(body),
   });
+  let res = await send(thinkingOffFor(model) ? { ...base, thinking: { type: 'disabled' } } : base);
+  if (res.status === 400 && thinkingOffFor(model)) {
+    const t = await res.clone().text().catch(() => '');
+    if (/thinking/i.test(t)) res = await send(base); // 「考える処理をオフ」を受け付けないときは、何も付けずにもう一度
+  }
   if (!res.ok) {
     const t = await res.text().catch(() => '');
     throw new Error(res.status === 429 ? 'provider_limit' : `model_http_${res.status}:${scrub(t, apiKey)}`);
@@ -295,7 +304,11 @@ export async function callModel({ apiKey, model, system, user, fetchImpl = fetch
   const data = await res.json();
   const text = (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   if (!text) throw new Error('model_empty');
-  if (meta) meta.model = model;
+  if (meta) {
+    meta.model = model;
+    meta.tin = (meta.tin ?? 0) + (data.usage?.input_tokens ?? 0); // 使ったトークン数（費用の確認用）
+    meta.tout = (meta.tout ?? 0) + (data.usage?.output_tokens ?? 0);
+  }
   return text;
 }
 
