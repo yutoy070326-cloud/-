@@ -280,4 +280,25 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   let msg = ''; try { C.parseJson('{"x": nope }'); } catch (e) { msg = e.message; }
   ok(/^bad_json( @\d+)?: /.test(msg), 'parseJson: nothing to salvage -> error with a short snippet around the position');
 }
+
+// ---- 動詞の活用表（押した形の時制の表を1つだけ）----
+{
+  const v = C.validateInput({ lang: 'ru', mode: 'table', lemma: 'покупать', surface: 'покупала', form: '不完了体・過去形・女性', deviceId: 'dev12345678' });
+  ok(v.ok && v.value.mode === 'table' && v.value.lemma === 'покупать' && v.value.sentences.length === 0 && v.value.words.length === 0, 'validate: table request needs only lemma / surface / form (no text is sent)');
+  ok(!C.validateInput({ lang: 'ru', mode: 'table', surface: 'x', deviceId: 'dev12345678' }).ok, 'validate: table request without lemma is refused');
+  const pr = C.buildTablePrompt({ lang: 'ru', lemma: 'покупать', surface: 'покупала', form: '不完了体・過去形・女性' });
+  ok(pr.system.includes('男性 / 女性 / 中性 / 複数') && pr.system.includes('ONE tense') && pr.user.includes('покупала') && pr.user.includes('不完了体・過去形・女性'), 'table prompt(ru): past tense rows by gender, one tense, word and form label');
+  ok(C.buildTablePrompt({ lang: 'es', lemma: 'ir', surface: 'fue', form: '' }).system.includes('yo / tú'), 'table prompt(es): six persons');
+  const t = C.normalizeTable({ t: '直説法点過去', r: [['yo', 'fui'], ['tú', 'fuiste'], ['', 'x'], 'bad', ['él', '']], n: '不規則動詞' });
+  ok(t.t === '直説法点過去' && t.r.length === 2 && t.r[0][1] === 'fui' && t.n === '不規則動詞', 'normalizeTable: keeps valid rows only');
+  let th = false; try { C.normalizeTable({ t: 'x', r: [['a', 'b']] }); } catch { th = true; }
+  ok(th, 'normalizeTable: fewer than 2 rows -> error');
+  const { runJob } = await import('./runJob.mjs');
+  const realFetch = globalThis.fetch; let calls = 0;
+  globalThis.fetch = async () => { calls++; return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '{"t":"過去形","r":[["男性","покупал"],["女性","покупала"],["中性","покупало"],["複数","покупали"]],"n":"対：купить"}' }], usage: { input_tokens: 5, output_tokens: 5 } }) }; };
+  const store = new Map(); const jobs = { async setJSON(k, v) { store.set(k, v); } };
+  try { await runJob({ jobs, jobId: 'tj', created: 1, input: v.value, env: { ANTHROPIC_API_KEY: 'k', AI_PROVIDER: 'claude', DEEPL_API_KEY: 'd:fx' } }); } finally { globalThis.fetch = realFetch; }
+  const d = store.get('tj');
+  ok(d.status === 'done' && calls === 1 && d.result.r.length === 4 && d.result.n === '対：купить', 'runJob(table): one AI call (no DeepL, no repair pass), result is the table');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

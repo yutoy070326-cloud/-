@@ -101,8 +101,9 @@ async function call(path, init) {
   try { return { data: await res.json() }; } catch { return { fail: 'error', detail: 'bad_json' }; }
 }
 
-async function runChunk(lang, c, mode = 'analyze', onProgress, cont = false) {
-  const started = await call(AI_ENDPOINT.start, { method: 'POST', body: JSON.stringify({ lang, mode, cont, deviceId: deviceId(), words: mode === 'grammar' ? [] : c.words.map((w) => ({ i: w.i, t: w.t })), sentences: c.sentences }) });
+// お願いを1つ出して、できるまで待つ（解析・文法の解説・活用表で共通）
+async function runBody(body, onProgress) {
+  const started = await call(AI_ENDPOINT.start, { method: 'POST', body: JSON.stringify({ ...body, deviceId: deviceId() }) });
   if (started.fail) return started;
   const jobId = started.data.jobId;
   const t0 = Date.now();
@@ -115,6 +116,21 @@ async function runChunk(lang, c, mode = 'analyze', onProgress, cont = false) {
     if (st.data.status === 'error') return { fail: st.data.error === 'provider_limit' ? 'busy' : st.data.error === 'not_configured' ? 'not_configured' : 'error', detail: String(st.data.error ?? '').slice(0, 120) }; // AI会社側の回数制限（1分あたりなど）は、1日ぶんの上限とは別に扱う（少し待てば、また使える）
   }
   return { fail: 'error', detail: 'poll_timeout' };
+}
+
+function runChunk(lang, c, mode = 'analyze', onProgress, cont = false) {
+  return runBody({ lang, mode, cont, words: mode === 'grammar' ? [] : c.words.map((w) => ({ i: w.i, t: w.t })), sentences: c.sentences }, onProgress);
+}
+
+// 動詞の活用表を1つ頼む（押した形の時制だけ）。返り値: { result:{t,r,n} } | { fail, detail }
+export async function requestTable({ lang, lemma, surface, form }) {
+  if (!aiAvailable(lang)) return { fail: 'off' };
+  if (limitReachedToday()) return { fail: 'limit' };
+  if (busyNow()) return { fail: 'busy' };
+  const r = await runBody({ lang, mode: 'table', lemma, surface, form });
+  if (r.fail === 'limit') markLimitReached();
+  if (r.fail === 'busy') markBusy();
+  return r;
 }
 
 // 1つのかたまりの返事（番号のリスト）を、保存する形に足す

@@ -1,7 +1,7 @@
 // AIを呼んで、結果を ai-jobs に置く（バックグラウンド関数と、受付関数の「その場で実行」の両方が使う）
 // 途中経過（どこまで進んだか）も、ときどき書く。画面の「○%」はこれを読む。
 import { translateWithDeepL, deeplSupports } from './deepl.mjs';
-import { missingWords, neededWords, buildPrompt, callAI, pickProvider, parseJson, normalizeOutput, normalizeGrammar, estimateProgress } from './aiCore.mjs';
+import { missingWords, neededWords, buildPrompt, buildTablePrompt, normalizeTable, callAI, pickProvider, parseJson, normalizeOutput, normalizeGrammar, estimateProgress } from './aiCore.mjs';
 
 export async function runJob({ jobs, jobId, created, input, env }) {
   // 途中経過の書きこみは、順番どおりに1つずつ（あとから「できた」を書くとき、追い越されないように）
@@ -21,6 +21,14 @@ export async function runJob({ jobs, jobId, created, input, env }) {
   try {
     const provider = pickProvider(env);
     if (!provider) throw new Error('not_configured');
+    // 動詞の活用表：小さなお願い（翻訳・補い直しは、いらない）
+    if (input.mode === 'table') {
+      const tp = buildTablePrompt(input);
+      const tt = await callAI(provider, { system: tp.system, user: tp.user, meta });
+      const table = normalizeTable(parseJson(tt));
+      await jobs.setJSON(jobId, { status: 'done', created, result: table, meta: { model: meta.model ?? provider.model, ms: Date.now() - t0 } });
+      return;
+    }
     // 文の翻訳は DeepL（無料）に任せられるなら任せる。できなければ、今までどおりAIに訳してもらう
     let deeplTr = null;
     if (input.mode !== 'grammar' && env.DEEPL_API_KEY && deeplSupports(input.lang)) {

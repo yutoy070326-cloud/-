@@ -3,6 +3,7 @@
 import { peekEntry } from '../dictionary.js';
 import { inflectInfo } from '../inflect.js';
 import { readingInfo } from '../reading.js';
+import { canRequestTable } from './tables.js';
 
 // 「過去形」「直説法現在・1人称単数」などの文字を、色つきラベルにする
 const PERSON_TONES = [['1人称単数', 'p0'], ['2人称単数', 'p1'], ['3人称単数', 'p2'], ['1人称複数', 'p3'], ['2人称複数', 'p4'], ['3人称複数', 'p5']];
@@ -63,6 +64,8 @@ export function makeAI(analysis, tokens, lang) {
       ai: true,
       parts: e.a === e.b ? partsAt(e.a) : null, // 韓国語：語幹と助詞を分けた情報
     };
+    // 動詞は、「活用表」ボタンを押したときに、押した形の時制の表をAIから取る（取れないときは、下の手作りの表を出す）
+    if (canRequestTable(lang, entry)) entry.tableReq = { lang, lemma: entry.lemma, surface: e.x, form: e.f || '' };
     // 辞書（モック）に同じ原形があれば、手で作った活用表・詳しい意味を足す（間違った表は出さない）
     if (mock && mock.lemma === entry.lemma) {
       entry.table = inflectInfo(lang, mock, e.x).table;

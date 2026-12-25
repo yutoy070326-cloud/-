@@ -21,6 +21,7 @@ import { translateSentences, translateSelection, normSentence } from '../lib/tra
 import { ensureAnalysis, ensureGrammar, aiAvailable } from '../lib/ai/analyze.js';
 import { loadAnalysis } from '../lib/ai/store.js';
 import { makeAI } from '../lib/ai/lookup.js';
+import { getTable } from '../lib/ai/tables.js';
 import { addToWordbook, upsertMaterial, markStudied } from '../lib/storage.js';
 import { studyMs, IDLE_MS } from '../lib/studyRule.js';
 import TitleSheet from '../components/TitleSheet.jsx';
@@ -110,6 +111,19 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
   const [alwaysDetail, setAlwaysDetail] = useState(loadAlwaysDetail); // 「いつも詳しく」設定
   const [openDetailId, setOpenDetailId] = useState(null); // 「詳しく見る」を開いた小窓の id
   const [openTableId, setOpenTableId] = useState(null); // 活用表を開いた小窓の id
+  const [aiTables, setAiTables] = useState({}); // 小窓の id → AIに頼んだ活用表の状態 { status: 'loading'|'done'|'fail', table, reason }
+  // 「活用表」ボタン：開くとき、AIで作る動詞なら、その時制の表を頼む（保存済みならすぐ出る）
+  const toggleTable = (entry, id) => {
+    const opening = openTableId !== id;
+    setOpenTableId(opening ? id : null);
+    const req = entry?.tableReq;
+    if (!opening || !req) return;
+    const cur = aiTables[id];
+    if (cur && cur.status !== 'fail') return;
+    setAiTables((m) => ({ ...m, [id]: { status: 'loading' } }));
+    getTable(req).then((r) => setAiTables((m) => ({ ...m, [id]: r.ok ? { status: 'done', table: r.table } : { status: 'fail', reason: r.reason } })));
+  };
+  const tableFailText = (reason) => (reason === 'limit' ? t('table.limit', '今日のAIの回数が上限です。あしたまた使えます') : reason === 'busy' ? t('table.busy', 'AIが混んでいます。少し待って、もう一度ボタンを押してください') : reason === 'off' ? t('table.off', 'AIを使う設定がオフです') : t('table.fail', '活用表を取れませんでした。もう一度ボタンを押してください'));
   const [toast, setToast] = useState('');
   const [saving, setSaving] = useState(false);
   const [leave, setLeave] = useState(null); // 保存していないハイライトがあるまま、戻る／移動しようとしたときの確認 { move, run }
@@ -442,7 +456,7 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
     el.style.top = `${top}px`;
     el.style.left = `${left}px`;
     el.style.visibility = 'visible';
-  }, [popup, popupHl?.entry, openDetailId, openTableId, alwaysDetail]);
+  }, [popup, popupHl?.entry, openDetailId, openTableId, aiTables, alwaysDetail]);
 
   // ---- トースト ----
   const toastTimer = useRef(null);
@@ -723,9 +737,20 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
                   <FormTags
                     tags={popupHl.entry.formTags}
                     open={openTableId === popup.id}
-                    onToggle={popupHl.entry.table ? () => setOpenTableId((id) => (id === popup.id ? null : popup.id)) : undefined}
+                    onToggle={popupHl.entry.table || popupHl.entry.tableReq ? () => toggleTable(popupHl.entry, popup.id) : undefined}
                   />
-                  {openTableId === popup.id && popupHl.entry.table && <ConjTable table={popupHl.entry.table} />}
+                  {openTableId === popup.id && (() => {
+                    const en = popupHl.entry;
+                    const st = aiTables[popup.id];
+                    if (!en.tableReq) return en.table ? <ConjTable table={en.table} /> : null;
+                    if (st?.status === 'done') return <ConjTable table={st.table} />;
+                    if (st?.status === 'fail' && en.table) return <ConjTable table={en.table} />; // AIで取れないときは、手作りの表（あれば）
+                    return (
+                      <div className="wd-block conj" onClick={(e) => e.stopPropagation()} data-testid="conj-status" role="status">
+                        <div className="wd-note">{st?.status === 'fail' ? tableFailText(st.reason) : t('table.loading', '活用表を作っています…')}</div>
+                      </div>
+                    );
+                  })()}
                   <div className="popup-meaning">{popupHl.entry.meaning}</div>
                   {popupHl.entry.parts && (
                     <div className="popup-parts" data-testid="popup-parts">
