@@ -331,11 +331,56 @@ export function callAI(provider, args) {
 }
 
 // ---- 返ってきた JSON を取り出して、きれいに整える ----
+// 配列 "[...]" の中の、いちばん外側の項目を、文字のまま取り出す（文字列の中の括弧・引用符は、数えない）
+function arrayItems(s, start) {
+  const items = [];
+  let depth = 0, inStr = false, esc = false, from = -1;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { inStr = true; if (depth === 1 && from < 0) from = i; continue; }
+    if (c === '[' || c === '{') { depth++; if (depth === 2 && from < 0) from = i; continue; }
+    if (c === ']' || c === '}') {
+      depth--;
+      if (depth === 1 && from >= 0) { items.push(s.slice(from, i + 1)); from = -1; }
+      if (depth === 0) { if (from >= 0) items.push(s.slice(from, i)); break; }
+      continue;
+    }
+    if (c === ',' && depth === 1) { if (from >= 0) { items.push(s.slice(from, i)); from = -1; } continue; }
+    if (depth === 1 && from < 0 && !/\s/.test(c)) from = i;
+  }
+  return items;
+}
+
+// 返事のJSONが1か所だけ崩れていても、読める項目だけ拾う（崩れた項目は、数えて飛ばす）
+function salvageJson(body) {
+  const out = { _salvaged: { ok: 0, skipped: 0 } };
+  for (const key of ['tr', 'e', 'g']) {
+    const m = new RegExp('"' + key + '"\\s*:\\s*\\[').exec(body);
+    if (!m) continue;
+    const list = [];
+    for (const it of arrayItems(body, m.index + m[0].length - 1)) {
+      try { list.push(JSON.parse(it)); out._salvaged.ok++; } catch { list.push(key === 'e' ? null : ''); out._salvaged.skipped++; }
+    }
+    out[key] = key === 'e' ? list.filter((x) => Array.isArray(x)) : list;
+  }
+  out.p = {};
+  return out;
+}
+
 export function parseJson(text) {
   const a = text.indexOf('{');
   const b = text.lastIndexOf('}');
   if (a < 0 || b <= a) throw new Error('json_not_found');
-  return JSON.parse(text.slice(a, b + 1));
+  const body = text.slice(a, b + 1);
+  try {
+    return JSON.parse(body);
+  } catch (err) {
+    const got = salvageJson(body);
+    if (got.e?.length || got.g?.some((x) => x) || got.tr?.length) return got;
+    const at = Number(/position (\d+)/.exec(String(err.message))?.[1] ?? -1);
+    throw new Error(`bad_json${at >= 0 ? ` @${at}: ${body.slice(Math.max(0, at - 25), at + 15).replace(/\s+/g, ' ')}` : `: ${body.slice(0, 40).replace(/\s+/g, ' ')}`}`);
+  }
 }
 
 export function normalizeGrammar(raw, { sentenceCount }) {

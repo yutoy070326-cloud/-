@@ -266,4 +266,18 @@ ok(C.pickProvider({GEMINI_API_KEY:'a'}).model==='gemini-2.5-flash'&&C.pickProvid
   ok(!en.includes('RUSSIAN FORM LABELS'), 'prompt(en): no Russian block (keeps other languages short and fast)');
   ok(ru.includes('nominative singular') && ru.includes('masculine nominative singular'), 'prompt: lemma rule covers nouns and adjectives');
 }
+
+// ---- 返事のJSONが1か所崩れても、読める項目だけ使う ----
+{
+  const good = C.parseJson('{"e":[[[0],"a",0,"あ"]],"p":{}}');
+  ok(good.e.length === 1 && !good._salvaged, 'parseJson: valid JSON is parsed as before');
+  const bad1 = C.parseJson('{"e":[[[0],"a",0,"ok"],[[1],"b",0,"bad "x" meaning"],[[2],"c",0,"fine"]],"p":{}}');
+  ok(bad1.e.length === 2 && bad1._salvaged.skipped === 1 && bad1.e[1][1] === 'c', 'parseJson: a broken entry is skipped, the others are kept');
+  const bad2 = C.parseJson('{"e":[[[0],"a",0,"ok"],[[1],"b",0,"ok2"]] "p":{}}');
+  ok(bad2.e.length === 2, 'parseJson: a missing comma after the e array still yields the entries');
+  const bad3 = C.parseJson('{"tr":["訳1","訳2"],"e":[[[0],"a",0,"ok"],[[1],"b",0,"x]"],[[2],"c",0,"y"]]}');
+  ok(bad3.e.length === 3 && bad3.tr.length === 2, 'parseJson: brackets inside strings do not confuse the scan');
+  let msg = ''; try { C.parseJson('{"x": nope }'); } catch (e) { msg = e.message; }
+  ok(/^bad_json( @\d+)?: /.test(msg), 'parseJson: nothing to salvage -> error with a short snippet around the position');
+}
 console.log(fails?`${fails} FAILED`:'ALL PASSED');

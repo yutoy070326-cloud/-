@@ -39,7 +39,7 @@ export async function runJob({ jobs, jobId, created, input, env }) {
       : normalizeOutput(raw, { wordIdx: input.words.map((w) => w.i), sentenceCount: input.sentences.length });
     // AIが、一部の単語にしか意味を返さなかったとき、足りない単語だけ、もう一度頼む（足りないと、タップで簡易辞書になるため）
     if (input.mode !== 'grammar') {
-      meta.dropped = result.dropped ?? 0;
+      meta.dropped = (result.dropped ?? 0) + (raw._salvaged?.skipped ?? 0); // 崩れて飛ばした項目も、「無効」に数える
       const miss = missingWords(input.words, result.e);
       meta.missing = miss.length;
       if (miss.length > 0) {
