@@ -104,31 +104,7 @@ export default function Home({
 
         <StudyBanner now={now} dueCount={dueCount} wordCount={wordCount} onOpenReview={onOpenReview} onOpenNotify={onOpenNotify} />
 
-        <button
-          className={'review-cta' + (dueCount > 0 ? ' has-due' : '')}
-          onClick={onOpenReview}
-          data-testid="home-review"
-        >
-          <span className="review-cta-ico">📝</span>
-          <span className="review-cta-text">
-            <b>{t('home.review', '今日の復習')}</b>
-            <small>
-              {wordCount === 0
-                ? t('home.review.empty', '保存した単語が、忘却曲線に沿って復習できます')
-                : dueCount > 0
-                  ? t('home.review.due', '{n}枚の復習カードがあります', { n: dueCount })
-                  : t('home.review.none', '今の復習対象はありません')}
-            </small>
-          </span>
-          {dueCount > 0 && <span className="review-cta-badge">{dueCount}</span>}
-        </button>
 
-        <div className="home-actions">
-          <button className="btn" onClick={onOpenNotes} data-testid="open-notes">{t('home.notes', '📓 達成ノート')}</button>
-          <button className="btn" onClick={onOpenMedals} data-testid="open-medals">{t('home.medals', '🏅 メダル')}</button>
-          <button className="btn" onClick={onOpenStamps} data-testid="open-stamps">{t('home.stamps', '🎴 スタンプ')}</button>
-          <button className="btn primary" onClick={onFinishStudy} data-testid="finish-study">{t('home.finish', '🌙 学習を終える')}</button>
-        </div>
 
         {/* ボタンを押すと、そのボタンのすぐ下に詳細設定の窓が開く（もう一度押すと閉じる）。最初は閉じている */}
         <div className="mode-list">
@@ -204,6 +180,32 @@ export default function Home({
             )}
           </div>
         </div>
+        <button
+          className={'review-cta' + (dueCount > 0 ? ' has-due' : '')}
+          onClick={onOpenReview}
+          data-testid="home-review"
+        >
+          <span className="review-cta-ico">📝</span>
+          <span className="review-cta-text">
+            <b>{t('home.review', '今日の復習')}</b>
+            <small>
+              {wordCount === 0
+                ? t('home.review.empty', '保存した単語が、忘却曲線に沿って復習できます')
+                : dueCount > 0
+                  ? t('home.review.due', '{n}枚の復習カードがあります', { n: dueCount })
+                  : t('home.review.none', '今の復習対象はありません')}
+            </small>
+          </span>
+          {dueCount > 0 && <span className="review-cta-badge">{dueCount}</span>}
+        </button>
+
+        <div className="home-actions">
+          <button className="btn" onClick={onOpenNotes} data-testid="open-notes">{t('home.notes', '📓 達成ノート')}</button>
+          <button className="btn" onClick={onOpenMedals} data-testid="open-medals">{t('home.medals', '🏅 メダル')}</button>
+          <button className="btn" onClick={onOpenStamps} data-testid="open-stamps">{t('home.stamps', '🎴 スタンプ')}</button>
+          <button className="btn finish-btn" onClick={onFinishStudy} data-testid="finish-study">{t('home.finish', '🌙 学習を終える')}</button>
+        </div>
+
         <button className="btn link tutorial-link" onClick={onShowTutorial} data-testid="show-tutorial-home">{t('home.tutorial', '使い方を見る')}</button>
         <BackupPanel onRestored={onDataRestored} />
       </main>
