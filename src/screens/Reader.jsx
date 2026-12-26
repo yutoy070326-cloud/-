@@ -18,7 +18,8 @@ import Reading from '../components/Reading.jsx';
 import { loadAlwaysDetail, saveAlwaysDetail } from '../lib/detailPref.js';
 import { loadSettings, highlightColor, posCategory } from '../lib/settings.js';
 import { translateSentences, translateSelection, normSentence } from '../lib/translate.js';
-import { ensureAnalysis, ensureGrammar, aiAvailable } from '../lib/ai/analyze.js';
+import { ensureAnalysis, ensureGrammar, aiAvailable, retryAnalysis } from '../lib/ai/analyze.js';
+import { problemText } from '../lib/ai/reasons.js';
 import { loadAnalysis } from '../lib/ai/store.js';
 import { makeAI } from '../lib/ai/lookup.js';
 import { getTable } from '../lib/ai/tables.js';
@@ -71,21 +72,45 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
   const [aiStatus, setAiStatus] = useState(() => { const a = loadAnalysis(session.materialId, text); return a && !a.partial ? 'ready' : 'idle'; });
   const [aiNoteOpen, setAiNoteOpen] = useState(true);
   const [aiDetail, setAiDetail] = useState('');
-  useEffect(() => {
-    if (analysis || !session.materialId) return undefined;
-    let alive = true;
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  const runAnalysis = useCallback(() => {
     setAiStatus('loading');
+    setAiDetail('');
     ensureAnalysis({ materialId: session.materialId, text, lang }).then((r) => {
-      if (!alive) return;
+      if (!aliveRef.current) return;
       if (r.ok) { setAnalysis(r.analysis); setAiStatus('ready'); } else { setAiStatus(r.reason); setAiDetail(r.detail ?? ''); }
     });
-    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.materialId, text, lang]);
+  useEffect(() => {
+    if (analysis || !session.materialId) return;
+    runAnalysis();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.materialId]);
+  // 「もう一度解析する」
+  const retry = () => { setAiNoteOpen(true); retryAnalysis(session.materialId); runAnalysis(); };
   const ai = useMemo(() => (analysis ? makeAI(analysis, tokens, lang) : null), [analysis, tokens, lang]);
+  // 解析できなかった理由（あれば）。あるときは、簡易辞書に切り替えず、単語の小窓にも理由を出す
+  const aiWhy = !ai && session.materialId && aiStatus !== 'loading' && aiStatus !== 'idle' && aiStatus !== 'ready' ? problemText(aiStatus, lang) : null;
 
   // highlights: [{ id, start, end, text, entry|null }]（start/end はトークン番号・両端含む）
   const [highlights, setHighlights] = useState([]);
+  // 「もう一度解析する」が成功したら、理由を出していた単語に、AIの意味を入れる
+  useEffect(() => {
+    if (!ai) return;
+    setHighlights((hs) => {
+      if (!hs.some((h) => h.blocked)) return hs;
+      return hs.map((h) => {
+        if (!h.blocked) return h;
+        const e = ai.entryFor(h.start, h.end);
+        if (e) return { ...h, blocked: false, entry: e };
+        lookupWord(h.text, lang, sentenceAround(tokens, h.start, h.end)).then((entry) => setHighlights((xs) => xs.map((y) => (y.id === h.id ? { ...y, entry } : y))));
+        return { ...h, blocked: false };
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ai]);
   // popup:
   //  word : { id, kind:'word', hid, anchorTop, anchorBottom, anchorX }（本文内に出る小窓）
   //  range: { id, kind:'range', text, result|null, card:'bottom'|'top' }（画面固定カード）
@@ -365,11 +390,16 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
 
       const context = sentenceAround(tokens, start, end);
       const fromAI = ai?.entryFor(start, end);
+      // AIで解析できていないときは、簡易辞書の意味を出さず、理由を出す（小窓の「もう一度解析する」で、やりなおせる）
+      if (!fromAI && aiWhy) {
+        setHighlights((hs) => hs.map((h) => (h.id === id ? { ...h, blocked: true } : h)));
+        return;
+      }
       (fromAI ? Promise.resolve(fromAI) : lookupWord(phrase, lang, context)).then((entry) => {
         setHighlights((hs) => hs.map((h) => (h.id === id ? { ...h, entry } : h)));
       });
     },
-    [hlByToken, highlights, tokens, lang, ai],
+    [hlByToken, highlights, tokens, lang, ai, aiWhy],
   );
 
   // ---- 長押し／ドラッグ選択 → 範囲の翻訳（画面固定カードに表示）----
@@ -610,16 +640,16 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
       </header>
 
       {meta?.note && <div className="note">{meta.note}</div>}
-      {aiNoteOpen && ['loading', 'busy', 'limit', 'offline', 'passcode', 'error', 'not_configured'].includes(aiStatus) && (
-        <div className={'ai-banner ' + aiStatus} role="status" onClick={() => aiStatus !== 'loading' && setAiNoteOpen(false)} data-testid="ai-banner">
-          {aiStatus === 'loading' && t('ai.loading', '🤖 AIが解析しています…できるまでは、簡易辞書で表示します。')}
-          {aiStatus === 'busy' && t('ai.busy', 'AIが混み合っている（回数制限）ため、解析できませんでした。数分たってから、もう一度開いてください。いまは簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus === 'limit' && t('ai.limit', '今日のAIの回数の上限に達しました。今の簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus === 'offline' && t('ai.offline', 'AIにつながらないため、簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus === 'not_configured' && t('ai.notconfigured', 'AIの設定がまだ終わっていないため、簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus === 'passcode' && t('ai.passcode', 'AIのあいことばが違うようです。設定で確かめてください。いまは簡易辞書で表示しています。（タップで消えます）')}
-          {aiStatus === 'error' && t('ai.error', 'AIの解析がうまくいかなかったため、簡易辞書で表示しています。（タップで消えます）')}
+      {aiNoteOpen && (aiStatus === 'loading' || aiWhy) && (
+        <div className={'ai-banner ' + (aiStatus === 'loading' ? 'loading' : 'problem')} role="status" onClick={() => aiStatus !== 'loading' && setAiNoteOpen(false)} data-testid="ai-banner">
+          {aiStatus === 'loading' ? t('ai.loading', '🤖 AIが解析しています…できるまでは、簡易辞書で表示します。') : aiWhy}
           {aiStatus !== 'loading' && aiDetail && <div className="ai-detail" data-testid="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
+          {aiStatus !== 'loading' && (
+            <div className="ai-banner-actions">
+              <button type="button" className="btn small" onClick={(e) => { e.stopPropagation(); retry(); }} data-testid="banner-retry">{t('ai.retry', 'もう一度解析する')}</button>
+              <span className="ai-banner-close">{t('ai.close', 'タップで閉じる')}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -767,6 +797,17 @@ export default function Reader({ session, onBack, onWordbookChanged, onMaterials
                     onToggle={() => setOpenDetailId((id) => (id === popup.id ? null : popup.id))}
                   />
                 </>
+              ) : popupHl.blocked && aiWhy ? (
+                <div className="popup-why" data-testid="popup-why" role="status">
+                  <div className="popup-why-title">{t('ai.why.title', '⚠ AIで解析できていないため、意味を表示できません')}</div>
+                  <div className="popup-why-body">{aiWhy}</div>
+                  {aiDetail && <div className="ai-detail">{t('ai.detail', '原因のメモ')}: {aiDetail}</div>}
+                  <button type="button" className="btn small popup-why-retry" onClick={(e) => { e.stopPropagation(); retry(); }} data-testid="popup-retry">
+                    {t('ai.retry', 'もう一度解析する')}
+                  </button>
+                </div>
+              ) : popupHl.blocked ? (
+                <div className="popup-loading" data-testid="popup-retrying">{t('ai.retrying', 'AIが解析しています…できたら、ここに意味が出ます')}</div>
               ) : (
                 <div className="popup-loading">調べています…</div>
               )}

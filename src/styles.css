@@ -997,7 +997,13 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 
 /* ===== AIの解析 ===== */
 .ai-banner { margin: 6px 12px; padding: 8px 12px; border-radius: 10px; background: #e8f0ff; color: #2a4a9a; font-size: 12px; line-height: 1.5; cursor: pointer; }
-.ai-banner.limit, .ai-banner.error, .ai-banner.passcode, .ai-banner.offline, .ai-banner.not_configured { background: #fff1e0; color: #8a5200; }
+.ai-banner.problem { background: #fff1e0; color: #8a5200; }
+.ai-banner-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.ai-banner-close { font-size: 11px; opacity: .7; }
+.popup-why { margin: 6px 0 2px; font-size: 13px; line-height: 1.6; }
+.popup-why-title { font-weight: 700; color: #ffd28a; margin-bottom: 4px; }
+.popup-why-body { opacity: .95; }
+.popup-why-retry { display: block; margin-top: 8px; background: #fff; color: #222; border: 0; font-weight: 700; }
 .kp { border-left: 1px dotted currentColor; margin-left: 1px; padding-left: 1px; opacity: .85; }
 .popup-parts { margin-top: 6px; padding-top: 6px; border-top: 1px solid #44403a; font-size: 13px; }
 .popup-part { padding: 2px 0; }
@@ -1010,6 +1016,9 @@ body[data-range-open='1'] .back-pill, body[data-range-open='1'] .home-fab { disp
 .tip-spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #f0dc9a; border-top-color: #e0a000; animation: tip-spin 1s linear infinite; }
 @keyframes tip-spin { to { transform: rotate(360deg); } }
 .tip-failed { margin-top: 8px; font-size: 12px; line-height: 1.6; color: #8a5200; }
+.tip-failed-title { font-weight: 700; margin-bottom: 2px; }
+.tip-retry { display: block; margin: 8px auto 0; }
+.tip-failed-note { margin-top: 6px; font-size: 11px; opacity: .8; }
 .sent-grammar { margin: 4px 0 8px; padding: 8px 10px; border-radius: 10px; background: #eef7ee; color: #2b4a2b; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
 .sent-grammar-label { display: block; font-size: 11px; font-weight: 800; color: #3d7a3d; margin-bottom: 2px; }
 .sent-grammar-note { margin: 2px 0 6px; font-size: 12px; color: #3d7a3d; }

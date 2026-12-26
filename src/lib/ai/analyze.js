@@ -4,7 +4,7 @@ import { tokenize } from '../tokenize.js';
 import { splitPlain } from '../translate.js';
 import { loadSettings, saveSettings } from '../settings.js';
 import { AI_ENDPOINT, CHUNK_WORDS, POLL_MS, POLL_MAX_MS, LAST_KEY } from './config.js';
-import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday, markBusy, busyNow } from './store.js';
+import { loadAnalysis, saveAnalysis, markLimitReached, limitReachedToday, markBusy, busyNow, clearLimitMark } from './store.js';
 
 const inflight = new Map(); // 同じ文章を二重に頼まない
 const failed = new Map(); // 失敗した直後は、同じ文章でやりなおさない（ヒント画面→リーダーで、二重に回数を使わないため）
@@ -142,6 +142,13 @@ function addChunk(acc, { tokens, sentences }, c, r) {
     acc.entries.push({ a, b, x: tokens.slice(a, b + 1).map((t) => t.text).join(''), l: lemma, p: pos, m: meaning, f: form, k: kind, t: tpl });
   }
   for (const [i, parts] of Object.entries(r.p ?? {})) acc.parts[i] = parts.map(([s, p, m]) => ({ s, p, m }));
+}
+
+// 「もう一度解析する」：前の失敗の記憶（回数・混雑の印、直後の失敗メモ）を消して、あらためて頼めるようにする。
+// それでも上限・混雑なら、サーバーが断り、そのたびに理由が出る。
+export function retryAnalysis(materialId) {
+  failed.delete(materialId);
+  clearLimitMark();
 }
 
 // 開いたとき、AIの解析がまだ必要か（必要なら、ヒント画面で待つ）
